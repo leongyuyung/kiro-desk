@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/readme/kiro-desk-logo.png" alt="Kiro Desk" width="356" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/kiro-desk-logo-dark.svg" />
+    <img src="docs/readme/kiro-desk-logo-light.svg" alt="Kiro Desk" width="360" />
+  </picture>
 </p>
 
 <p align="center">
