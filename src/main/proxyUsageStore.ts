@@ -5,7 +5,7 @@
 // 内容只有账号邮箱、请求数、积分、token 数这类元信息，和请求日志同一级别，不加密。
 // 1.5 秒内的变更合成一次写；停止反代、导出备份、退出应用时会立即 flush，被强杀最多丢最后 1.5 秒。
 import Store from 'electron-store'
-import { takeLegacyProxyUsage } from './store'
+import { clearLegacyProxyUsage, readLegacyProxyUsage } from './store'
 import type { ProxyAccountUsage, ProxyKeyUsage } from '../shared/types'
 
 interface Schema {
@@ -31,8 +31,14 @@ let flushTimer: NodeJS.Timeout | null = null
 function data(): { accounts: ProxyAccountUsage[]; keys: Record<string, ProxyKeyUsage> } {
   if (cache) return cache
   if (!store.get('migrated')) {
-    const legacy = takeLegacyProxyUsage()
+    const legacy = readLegacyProxyUsage()
     store.set({ accounts: legacy.accounts, keys: legacy.keys, migrated: true })
+  }
+  // 新库已经提交。上次在清理中途退出或失败时，重试清理而不重复导入。
+  try {
+    clearLegacyProxyUsage()
+  } catch (error) {
+    console.warn('[Proxy] 旧用量清理失败，将在下次启动时重试', error)
   }
   const accounts = store.get('accounts')
   const keys = store.get('keys')
@@ -51,6 +57,13 @@ export function accountUsage(): ProxyAccountUsage[] {
 /** 按反代 Key 的用量，返回的对象可以就地修改，改完调 scheduleUsageFlush */
 export function keyUsage(): Record<string, ProxyKeyUsage> {
   return data().keys
+}
+
+/** 仅在导入时同步替换，写盘失败不应污染当前缓存。 */
+export function replaceKeyUsage(keys: Record<string, ProxyKeyUsage>): void {
+  const current = data()
+  store.set('keys', keys)
+  current.keys = keys
 }
 
 export function clearAccountUsage(): void {

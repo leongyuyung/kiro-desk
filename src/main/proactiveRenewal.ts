@@ -8,9 +8,18 @@
 //  - schedule 之前总是 clear，确保 timer 不会泄漏（切号 / 关闭功能 / 登出都会 clear）
 //  - 续期成功后基于新 token 的 expiresAt 自动调度下一次
 //  - 续期若未能写入 IDE（账号已非当前激活账号）或失败，则停止调度，交给 IDE 自身兜底
+import { createHash } from 'crypto'
 import type { BrowserWindow } from 'electron'
+import { isTrashed } from '../shared/itemGroups'
+import type {
+  Account,
+  AccountCredentials,
+  AccountStoreData,
+  ProactiveRenewalPayload,
+  RefreshTokenResult
+} from '../shared/types'
 import { refreshAccountToken } from './accountService'
-import { getAccountData, getSettings, setAccountData } from './store'
+import { getAccountData, getSettings, setAccountData, viewAccountData } from './store'
 import { sendToRenderer } from './utils'
 
 /** token 剩余多久时触发续期，15 分钟 > Kiro IDE 的 ~10 分钟阈值，确保抢先 */
@@ -18,12 +27,15 @@ const LEAD_MS = 15 * 60 * 1000
 
 let timer: NodeJS.Timeout | null = null
 let getWindow: () => BrowserWindow | null = () => null
+// 即使 timer 已触发，切号、删除、登出仍需使在途任务的下一次调度失效。
+let scheduleRevision = 0
 
 export function initProactiveRenewal(windowGetter: () => BrowserWindow | null): void {
   getWindow = windowGetter
 }
 
 export function clearProactiveRenewal(reason?: string): void {
+  scheduleRevision++
   if (timer) {
     clearTimeout(timer)
     timer = null
@@ -35,13 +47,20 @@ export function clearProactiveRenewal(reason?: string): void {
  * 在 token 剩余 LEAD_MS 时触发续期。
  * 调用方需传入准确的 expiresAtMs（来自 OIDC 真实 expiresIn 或账号 credentials.expiresAt）。
  */
-export function scheduleProactiveRenewal(accountId: string, expiresAtMs: number): void {
+export function scheduleProactiveRenewal(
+  accountId: string,
+  expiresAtMs: number,
+  lifetimeSeconds?: number
+): void {
   clearProactiveRenewal()
   if (!getSettings().proactiveRenewalEnabled) return
-  if (!accountId || !expiresAtMs) return
+  if (!accountId || !Number.isFinite(new Date(expiresAtMs).getTime()) || expiresAtMs <= 0) return
 
-  // 已进入续期窗口（含已过期）时立刻续期
-  const delay = Math.max(expiresAtMs - Date.now() - LEAD_MS, 0)
+  // 启动时已临期应立即续期。刚换回的短效令牌则最多提前其寿命的一半，
+  // 否则上游若始终只给 15 分钟有效期，会不断以零延时轮换。
+  if (lifetimeSeconds !== undefined && (!Number.isFinite(lifetimeSeconds) || lifetimeSeconds <= 0)) return
+  const lead = lifetimeSeconds === undefined ? LEAD_MS : Math.min(LEAD_MS, lifetimeSeconds * 500)
+  const delay = Math.max(expiresAtMs - Date.now() - lead, lifetimeSeconds === undefined ? 0 : 1000)
   console.log(
     `[ProactiveRenewal] Scheduled in ${Math.round(delay / 1000)}s for account ${accountId} ` +
       `(token expiresAt ${new Date(expiresAtMs).toISOString()})`
@@ -63,6 +82,7 @@ export function scheduleForActiveAccount(): void {
     return
   }
   const account = data.accounts.find((a) => a.id === activeId)
+  if (!account || isTrashed(account)) return
   /*
    * credentials 也要可选链：只带邮箱与 refreshToken 导入的账号（最短可回导格式）
    * 这一层可能就是空的，少了问号这里会抛 TypeError。
@@ -76,83 +96,180 @@ export function scheduleForActiveAccount(): void {
   }
 }
 
+type TokenPair = Pick<AccountCredentials, 'accessToken' | 'refreshToken'>
+
+function fingerprint(pair: TokenPair): string {
+  return createHash('sha256').update(JSON.stringify([pair.accessToken, pair.refreshToken])).digest('hex')
+}
+
+// 主进程轮换后、界面收到并确认新凭证前，可能仍有旧整表保存排队。只记这段时间
+// 实际被替换过的凭证指纹，不按过期时间猜新旧，也不在内存里留存旧令牌。
+interface Rotation {
+  createdAt: number
+  previous: Set<string>
+  latest: string
+  deactivate: boolean
+}
+
+const pending = new Map<string, Rotation>()
+// 保存确认后不再拦截界面的凭证编辑。最近确认的一轮只用于识别仍在途的用量 401，
+// 下一次确认会替换掉它，删除账号时一起清理。
+const acknowledged = new Map<string, Rotation>()
+
+export function forgetBackgroundRefreshes(ids: string[]): void {
+  for (const id of ids) {
+    pending.delete(id)
+    acknowledged.delete(id)
+  }
+}
+
+/** 只在渲染进程整表保存时合并，备份恢复、用户显式替换的凭证不受影响。 */
+export function mergeBackgroundRefreshes(data: AccountStoreData): AccountStoreData {
+  if (!pending.size) return data
+  const latest = new Map(viewAccountData().accounts.map((a) => [a.id, a]))
+  const incoming = new Map(data.accounts.map((a) => [a.id, a]))
+  for (const [id, rotation] of pending) {
+    const current = latest.get(id)
+    const account = incoming.get(id)
+    if (
+      !current?.credentials || !account?.credentials ||
+      current.createdAt !== rotation.createdAt || account.createdAt !== rotation.createdAt ||
+      fingerprint(current.credentials) !== rotation.latest
+    ) {
+      forgetBackgroundRefreshes([id])
+      continue
+    }
+    const incomingToken = fingerprint(account.credentials)
+    if (incomingToken === rotation.latest) {
+      acknowledged.set(id, rotation)
+      pending.delete(id)
+      continue
+    }
+    if (!rotation.previous.has(incomingToken)) {
+      forgetBackgroundRefreshes([id])
+      continue
+    }
+    const { accessToken, refreshToken, expiresAt } = current.credentials
+    account.credentials = { ...account.credentials, accessToken, refreshToken, expiresAt }
+    if (rotation.deactivate && data.activeAccountId === id) {
+      account.isActive = false
+      data.activeAccountId = null
+    }
+  }
+  return data
+}
+
+/** 代理及 IDE 共用。任何等待之后都从最新快照提交，不能写回刷新前的整行或整表。 */
+export async function refreshBackgroundAccount(
+  account: Account,
+  source: 'proxy' | 'proactive' | 'usage'
+): Promise<Account | undefined> {
+  const revision = scheduleRevision
+  const result = await refreshAccountToken(account)
+  const data = getAccountData()
+  const current = data.accounts.find((a) => a.id === account.id)
+  if (!current?.credentials || current.createdAt !== account.createdAt) return undefined
+
+  const before = fingerprint(account.credentials)
+  const after = fingerprint(result)
+  const live = fingerprint(current.credentials)
+  // 代理与续期可能共用同一个刷新结果。其他凭证变化说明该行已被替换。
+  if (live !== before && live !== after) return undefined
+  const deactivate =
+    source === 'proactive' &&
+    !result.syncedToIde &&
+    revision === scheduleRevision &&
+    data.activeAccountId === account.id
+  if (live === before || deactivate) {
+    const expiresAt =
+      live === before ? Date.now() + result.expiresIn * 1000 : current.credentials.expiresAt
+    const { accessToken, refreshToken, expiresIn, syncedToIde } = result
+    current.credentials = { ...current.credentials, accessToken, refreshToken, expiresAt }
+    if (
+      current.status === account.status &&
+      current.lastError === account.lastError &&
+      current.status !== 'banned'
+    ) {
+      current.status = 'active'
+      current.lastError = undefined
+    }
+    if (deactivate) {
+      current.isActive = false
+      data.activeAccountId = null
+    }
+
+    const prior = pending.get(account.id)
+    const previous = prior?.createdAt === current.createdAt && prior.latest === live
+      ? prior.previous
+      : new Set<string>()
+    previous.add(before)
+    previous.delete(after)
+    if (previous.size) {
+      pending.set(account.id, { createdAt: current.createdAt, previous, latest: after, deactivate })
+    }
+    await setAccountData(data)
+    const payload: ProactiveRenewalPayload = {
+      accountId: account.id,
+      accessToken,
+      refreshToken,
+      expiresAt,
+      expiresIn,
+      syncedToIde,
+      deactivate,
+      previous: {
+        accessToken: account.credentials.accessToken,
+        refreshToken: account.credentials.refreshToken
+      }
+    }
+    sendToRenderer(getWindow(), 'proactive-renewal:done', payload)
+  }
+
+  // 切号、退出、删除、关闭续期都可能在请求期间发生。旧任务不得取消新账号的计时器。
+  if (
+    result.syncedToIde &&
+    revision === scheduleRevision &&
+    !isTrashed(current) &&
+    viewAccountData().activeAccountId === account.id
+  ) {
+    scheduleProactiveRenewal(account.id, current.credentials.expiresAt, result.expiresIn)
+  }
+  return current
+}
+
+/** 401 返回时代理可能已完成轮换。只复用本进程确认已换出的凭证，避免误取替换后的账号。 */
+export async function refreshUsageCredentials(
+  account: Account
+): Promise<Pick<RefreshTokenResult, 'accessToken' | 'refreshToken' | 'expiresIn'>> {
+  const current = viewAccountData().accounts.find((a) => a.id === account.id)
+  if (!current?.credentials || current.createdAt !== account.createdAt) {
+    throw new Error('The account was deleted or its credentials were replaced.')
+  }
+  const rotation = pending.get(account.id)
+  const confirmed = acknowledged.get(account.id)
+  const latest = fingerprint(current.credentials)
+  const original = fingerprint(account.credentials)
+  const awaitingSave = rotation?.createdAt === account.createdAt && rotation.latest === latest
+  const rotated =
+    (awaitingSave && rotation.previous.has(original)) ||
+    (confirmed?.createdAt === account.createdAt &&
+      confirmed.previous.has(original) &&
+      (confirmed.latest === latest || (awaitingSave && rotation.previous.has(confirmed.latest))))
+  if (!rotated && latest !== original) throw new Error('The account credentials were replaced.')
+  const updated = rotated ? current : await refreshBackgroundAccount(account, 'usage')
+  if (!updated) throw new Error('The account was deleted or its credentials were replaced.')
+  const { accessToken, refreshToken, expiresAt } = updated.credentials
+  return { accessToken, refreshToken, expiresIn: Math.max(0, (expiresAt - Date.now()) / 1000) }
+}
+
 async function runProactiveRenewal(accountId: string): Promise<void> {
   if (!getSettings().proactiveRenewalEnabled) return
+  const data = viewAccountData()
+  const account = data.accounts.find((a) => a.id === accountId)
+  if (data.activeAccountId !== accountId || !account?.credentials?.refreshToken || isTrashed(account)) return
 
-  const data = getAccountData()
-  const index = data.accounts.findIndex((a) => a.id === accountId)
-  if (index === -1) {
-    console.log(`[ProactiveRenewal] Account ${accountId} no longer exists, stop`)
-    return
-  }
-  const account = data.accounts[index]
-  if (!account.credentials.refreshToken) {
-    console.log(`[ProactiveRenewal] Account ${accountId} has no refreshToken, stop`)
-    return
-  }
-
-  console.log(`[ProactiveRenewal] Renewing token for IDE active account ${account.email || accountId}...`)
-
-  let result
   try {
-    result = await refreshAccountToken(account)
+    await refreshBackgroundAccount(account, 'proactive')
   } catch (e) {
-    console.warn('[ProactiveRenewal] refresh threw, stop scheduling; IDE will fall back:', e)
-    return
+    console.warn('[ProactiveRenewal] Refresh failed, IDE will fall back:', e)
   }
-
-  const newExpiresAt = Date.now() + result.expiresIn * 1000
-
-  /*
-   * 刷新一旦成功，服务端就已经轮换掉旧 refreshToken，所以无论有没有同步进 IDE，
-   * 新凭证都必须先落盘并下发给渲染进程。不能在「未同步 IDE」时直接 return：
-   * 那样新凭证会被丢掉，内存与磁盘留着的旧值已经作废，下一次刷新必然
-   * invalid_grant / Bad credentials。
-   *
-   * isActive 一并据实修正：同步失败就说明它已不是 IDE 当前激活账号，
-   * 交回给渲染进程的自动刷新覆盖，避免出现「主动续期已停、自动刷新又排除它」
-   * 两头都不管的空档。
-   */
-  data.accounts[index] = {
-    ...account,
-    credentials: {
-      ...account.credentials,
-      accessToken: result.accessToken,
-      refreshToken: result.refreshToken,
-      expiresAt: newExpiresAt
-    },
-    isActive: result.syncedToIde ? account.isActive : false,
-    status: 'active',
-    lastError: undefined
-  }
-  try {
-    await setAccountData(data)
-  } catch (e) {
-    console.warn('[ProactiveRenewal] Failed to persist renewed credentials:', e)
-  }
-
-  // 通知渲染进程同步内存 store，UI 立即刷新
-  sendToRenderer(getWindow(), 'proactive-renewal:done', {
-    accountId,
-    accessToken: result.accessToken,
-    refreshToken: result.refreshToken,
-    expiresIn: result.expiresIn,
-    syncedToIde: result.syncedToIde
-  })
-
-  // 未能写入 IDE：该账号已不是 IDE 当前激活账号，停止续期，交给 IDE 自身兜底
-  if (!result.syncedToIde) {
-    console.log(
-      `[ProactiveRenewal] Skipped disk sync (${result.syncSkipReason || 'not active'}), stop scheduling`
-    )
-    return
-  }
-
-  console.log(
-    `[ProactiveRenewal] Renewed OK for ${account.email || accountId}, ` +
-      `next in ${Math.round((result.expiresIn - LEAD_MS / 1000) / 60)}min`
-  )
-
-  // 调度下一次
-  scheduleProactiveRenewal(accountId, newExpiresAt)
 }

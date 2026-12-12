@@ -345,19 +345,8 @@ export const useKeysStore = defineStore('keys', () => {
     return key.length > 16 ? `${key.slice(0, 10)}…${key.slice(-4)}` : key
   }
 
-  /** 终止 / 新任务接管 / 关窗时置位，让正在跑的那轮在下一个 Key 前停下 */
+  /** 终止或关窗时置位，让正在跑的那轮在下一个 Key 前停下 */
   let batchAborted = false
-  let currentRun: Promise<unknown> | null = null
-
-  async function stopCurrentRun(): Promise<void> {
-    if (!currentRun) return
-    batchAborted = true
-    try {
-      await currentRun
-    } catch {
-      // 内部已逐个兜住异常
-    }
-  }
 
   /** 终止正在进行的 API Key 刷新（手动或自动）；已发出的请求等它返回，之后不再开始新的 */
   function abortRefresh(): void {
@@ -383,20 +372,7 @@ export const useKeysStore = defineStore('keys', () => {
    */
   async function runKeyBatch(ids: string[], trigger: RefreshTaskTrigger): Promise<KeyBatchResult> {
     if (!ids.length) return { success: 0, failed: 0 }
-    await stopCurrentRun()
-    const run = executeKeyBatch(ids, trigger)
-    currentRun = run
-    try {
-      return await run
-    } finally {
-      if (currentRun === run) currentRun = null
-    }
-  }
-
-  async function executeKeyBatch(
-    ids: string[],
-    trigger: RefreshTaskTrigger
-  ): Promise<KeyBatchResult> {
+    // 与 syncAll / syncMany 的忙碌检查之间不能有 await，否则两个调用会同时启动。
     batchAborted = false
     refreshAborting.value = false
     syncRunning.value = true
@@ -419,6 +395,7 @@ export const useKeysStore = defineStore('keys', () => {
     const recorder = refreshLog.begin('apikey', trigger, ids.length)
     let success = 0
     let failed = 0
+    let skipped = 0
     let finished = false
     try {
       await runPool(
@@ -427,7 +404,16 @@ export const useKeysStore = defineStore('keys', () => {
         async (id) => {
           if (batchAborted) return
           if (!(await gate.enter())) return
-          const label = labelOf(data.value.keys.find((item) => item.id === id)) || id
+          const entry = data.value.keys.find((item) => item.id === id)
+          if (batchAborted || (trigger === 'auto' && (!entry || isTrashed(entry)))) {
+            gate.leave()
+            if (!batchAborted) {
+              skipped++
+              usageTask.value.done++
+            }
+            return
+          }
+          const label = labelOf(entry) || id
           try {
             const res = await window.api.syncKeyEntry(id)
             const outcome = res.success && res.data ? res.data : { ok: false, error: res.error }
@@ -449,7 +435,7 @@ export const useKeysStore = defineStore('keys', () => {
         { staggerMs: 400 }
       )
       finished = !batchAborted
-      return { success, failed, aborted: !finished }
+      return { success, failed, skipped, aborted: !finished }
     } finally {
       recorder.finish(finished ? 'done' : 'aborted')
       usageTask.value.running = false
@@ -473,7 +459,7 @@ export const useKeysStore = defineStore('keys', () => {
     const candidates = liveKeys.value.filter((entry) => !shouldSkipKeyUsageRefresh(entry))
     const skipped = liveKeys.value.length - candidates.length
     const result = await runKeyBatch(oldestCheckedFirst(candidates), trigger)
-    return { ...result, skipped }
+    return { ...result, skipped: skipped + (result.skipped ?? 0) }
   }
 
   /** 手动刷新指定的 Key（按传入顺序），逐个完成时更新页头进度 */
@@ -684,7 +670,7 @@ export const useKeysStore = defineStore('keys', () => {
 
   function stopAutoRefresh(): void {
     // 可能正停在频率限制的等待里，让它退出，否则关窗后仍在后台刷
-    if (currentRun) batchAborted = true
+    if (syncRunning.value) batchAborted = true
     if (tickTimer) clearInterval(tickTimer)
     tickTimer = null
     nextUsageRefreshAt.value = null

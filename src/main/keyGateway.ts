@@ -200,13 +200,31 @@ function isResponsesPath(cleanPath: string): boolean {
   return /^\/v1\/responses\/?$/i.test(cleanPath)
 }
 
-/** 读完一个响应流；仅用于限流这类小响应体 */
+/** 只读取控制面 JSON 和错误体。响应头已到后断流时，错误来自响应对象。 */
 function collectBody(stream: http.IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = []
     stream.on('data', (c) => parts.push(Buffer.isBuffer(c) ? c : Buffer.from(c)))
     stream.on('end', () => resolve(Buffer.concat(parts)))
+    stream.once('aborted', () => reject(new Error('The upstream response was interrupted.')))
     stream.on('error', reject)
+  })
+}
+
+/** 仅为重试判定和日志解压一份小错误体，透传时仍发送上游的原始字节。 */
+const MAX_ERROR_INSPECTION_BYTES = 256 * 1024
+
+async function inspectErrorBody(body: Buffer, encoding?: string): Promise<Buffer | undefined> {
+  if (body.length > MAX_ERROR_INSPECTION_BYTES) return undefined
+  const coding = encoding?.trim().toLowerCase()
+  if (!coding || coding === 'identity') return body
+  return new Promise((resolve) => {
+    const options = { maxOutputLength: MAX_ERROR_INSPECTION_BYTES }
+    const done: zlib.CompressCallback = (error, decoded) => resolve(error ? undefined : decoded)
+    if (coding === 'gzip') zlib.gunzip(body, options, done)
+    else if (coding === 'br') zlib.brotliDecompress(body, options, done)
+    else if (coding === 'deflate') zlib.inflate(body, options, done)
+    else resolve(undefined)
   })
 }
 
@@ -324,9 +342,10 @@ function apiGet(base: string, urlPath: string, key: string): Promise<ApiResponse
         timeout: 30000
       },
       (res) => {
-        const c: Buffer[] = []
-        res.on('data', (d) => c.push(d))
-        res.on('end', () => resolve({ statusCode: res.statusCode || 0, body: Buffer.concat(c).toString('utf8') }))
+        collectBody(res).then(
+          (body) => resolve({ statusCode: res.statusCode || 0, body: body.toString('utf8') }),
+          reject
+        )
       }
     )
     req.on('error', reject)
@@ -596,12 +615,14 @@ function forwardGeneric(
      * 否则上游流会一直读到 300 秒超时，排队中的重试也照样发出去，白占连接和额度。
      * 用 writableEnded 区分：正常转发完 res 也会 close，那时不能再动上游。
      */
-    let current: http.ClientRequest | null = null
+    let cancelAttempt: (() => void) | undefined
+    let retryTimer: NodeJS.Timeout | undefined
     let clientGone = false
-    res.on('close', () => {
+    res.once('close', () => {
       if (res.writableEnded) return
       clientGone = true
-      current?.destroy()
+      if (retryTimer) clearTimeout(retryTimer)
+      cancelAttempt?.()
     })
 
     /**
@@ -623,8 +644,24 @@ function forwardGeneric(
 
       // 到这里凭证已经注入即将发往上游，记录本次真实转发使用的不可变快照。
       recordForwarded(credential)
-      recordRequest(credential.id, chat)
+      const statsGeneration = recordRequest(credential.id, chat)
       recordOutbound(target.href)
+      // 超时、响应中断和请求错误可以相继触发，但每次尝试只能计入一个最终结果。
+      let settled = false
+      const finishAttempt = (status: number): boolean => {
+        if (settled) return false
+        settled = true
+        cancelAttempt = undefined
+        recordResponse(credential.id, status, chat, startedAt, statsGeneration)
+        return true
+      }
+      const failAttempt = (error: Error): void => {
+        if (!finishAttempt(0)) return
+        log('error', `[KeyGateway] !! [${label}] upstream error: ${error.message}`)
+        // 已开始透传时不能追加 JSON 或正常结束残缺的流，客户端必须能察觉中断。
+        if (res.headersSent) res.destroy()
+        else sendMessage(res, 502, 'upstream error: ' + error.message)
+      }
       const upReq = https.request(
         {
           method: req.method,
@@ -638,21 +675,20 @@ function forwardGeneric(
           const status = upRes.statusCode || 0
           const okStatus = status >= 200 && status < 300
 
-          // 限流响应体很小且不是流，可以整体读出来判断 reason 再决定重试或透传。
-          // 其余状态一律保持原样流式转发，绝不缓冲，避免影响对话的流式输出。
-          // 失败响应一律先缓冲：错误体都是很小的 JSON，缓冲代价可以忽略，
-          // 换来的是日志里能看到失败的真实原因（上游的 message / reason），
-          // 而不是只有一个状态码全靠猜。缓冲后再决定重试或透传。
+          // 错误体需要先判断 reason，成功响应始终流式转发。
           if (!okStatus) {
             collectBody(upRes)
-              .then((body) => {
-                const reason = throttleReasonOf(body)
-                const detail = describeFailure(body)
+              .then(async (body) => {
+                const decoded = await inspectErrorBody(body, upRes.headers['content-encoding'])
+                if (!finishAttempt(status)) return
+                const reason = decoded ? throttleReasonOf(decoded) : undefined
+                const detail = decoded ? describeFailure(decoded) : '错误体过大或无法解压，直接透传'
                 const tag = `${retryStatusLabel(status)}${reason ? `（${reason}）` : ''}`
 
                 // 自动续接只服务于「别让对话中断」。辅助接口（/mcp 等）失败不影响对话，
                 // 对它们重试只会让每次对话白等十几秒。
-                const mayRetry = chat && shouldInterceptStatus(status)
+                // 无法检查时可能是额度耗尽，保留原响应且不重发。
+                const mayRetry = decoded !== undefined && chat && shouldInterceptStatus(status)
                 if (mayRetry && isRetryableResponse(status, reason) && n < maxAttempts) {
                   log(
                     'warn',
@@ -660,11 +696,7 @@ function forwardGeneric(
                       `${retryDelayMs}ms 后重试（${n}/${maxAttempts}）` +
                       (detail ? ` — ${detail}` : '')
                   )
-                  // 这次尝试确实失败了，要计入统计：否则 recordRequest 已经把
-                  // 每次尝试都算进 requests，而失败数只在最后一次才记，
-                  // 累计值就会出现 requests > succeeded + failed 的缺口。
-                  recordResponse(credential.id, status, chat, startedAt)
-                  setTimeout(() => attempt(n + 1), retryDelayMs)
+                  retryTimer = setTimeout(() => attempt(n + 1), retryDelayMs)
                   return
                 }
 
@@ -675,27 +707,20 @@ function forwardGeneric(
                     (detail ? ` — ${detail}` : '')
                 )
                 // 透传缓冲下来的响应体：content-length 需与实际长度一致
-                recordResponse(credential.id, status, chat, startedAt)
                 const passHeaders = stripHopByHop(upRes.headers)
                 delete passHeaders['content-length']
                 if (body.length) passHeaders['content-length'] = String(body.length)
                 res.writeHead(status || 502, passHeaders)
                 res.end(body)
               })
-              .catch(() => {
-                recordResponse(credential.id, status, chat, startedAt)
-                if (!res.headersSent) res.writeHead(status || 502, stripHopByHop(upRes.headers))
-                try {
-                  res.end()
-                } catch {
-                  /* ignore */
-                }
-              })
+              .catch(failAttempt)
             return
           }
 
-          log(okStatus ? 'info' : 'warn', `[KeyGateway] <- [${label}] ${keyTag} HTTP ${status}`)
-          recordResponse(credential.id, status, chat, startedAt)
+          log('info', `[KeyGateway] <- [${label}] ${keyTag} HTTP ${status}`)
+          upRes.once('aborted', () => failAttempt(new Error('The upstream response was interrupted.')))
+          upRes.on('error', failAttempt)
+          upRes.once('end', () => finishAttempt(status))
           res.writeHead(status || 502, stripHopByHop(upRes.headers))
 
           // 成功的对话响应里带着服务端回传的 token 与计费用量，顺路统计。
@@ -705,7 +730,8 @@ function forwardGeneric(
                 credential.id,
                 label,
                 startedAt,
-                isResponsesPath(cleanPath) ? 'sse' : 'event-stream'
+                isResponsesPath(cleanPath) ? 'sse' : 'event-stream',
+                statsGeneration
               )
             : null
           if (collector) {
@@ -731,28 +757,13 @@ function forwardGeneric(
           }
 
           upRes.pipe(res)
-          upRes.on('error', () => {
-            try {
-              res.end()
-            } catch {
-              /* ignore */
-            }
-          })
         }
       )
-      current = upReq
-      upReq.on('error', (e) => {
-        // 是我们因为 IDE 断开而主动销毁的，不算上游失败，也没人可回复了
-        if (clientGone) return
-        log('error', `[KeyGateway] !! [${label}] upstream error: ${e.message}`)
-        recordResponse(credential.id, 0, chat, startedAt)
-        if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json' })
-        try {
-          res.end(JSON.stringify({ message: 'upstream error: ' + e.message }))
-        } catch {
-          /* ignore */
-        }
-      })
+      cancelAttempt = () => {
+        // 失败总数包含客户端中途取消的尝试，单独按 499 结束，不报上游故障。
+        if (finishAttempt(499)) upReq.destroy()
+      }
+      upReq.on('error', failAttempt)
       upReq.on('timeout', () => upReq.destroy(new Error('upstream timeout')))
       if (bodyBuf.length) upReq.write(bodyBuf)
       upReq.end()

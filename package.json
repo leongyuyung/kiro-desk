@@ -30,7 +30,7 @@
     "build:all": "npm run prepack:dist && electron-builder --mac --win --linux",
     "build:unpack": "npm run prepack:dist && electron-builder --dir",
     "test:updates": "node --test scripts/test-updates-main.mjs scripts/test-updates-ui.mjs",
-    "test:regression": "node --test scripts/test-model-retry.mjs scripts/test-model-retry-monitor.mjs scripts/test-permissions-yaml.mjs scripts/test-display-privacy.mjs scripts/test-app-icons.mjs scripts/test-gateway-history.mjs scripts/test-updates-main.mjs scripts/test-updates-ui.mjs"
+    "test:regression": "node --test scripts/test-model-retry.mjs scripts/test-model-retry-monitor.mjs scripts/test-permissions-yaml.mjs scripts/test-display-privacy.mjs scripts/test-app-icons.mjs scripts/test-gateway-history.mjs scripts/test-updates-main.mjs scripts/test-updates-ui.mjs scripts/test-net.mjs scripts/test-proxy-stream.mjs scripts/test-key-gateway-stream.mjs scripts/test-pool-refresh.mjs scripts/test-state-integrity.mjs scripts/test-file-integrity.mjs scripts/test-import-recovery.mjs"
   },
   "dependencies": {
     "@electron-toolkit/utils": "4.0.0",

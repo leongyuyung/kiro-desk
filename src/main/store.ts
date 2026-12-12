@@ -195,21 +195,33 @@ function peek<K extends keyof Schema>(key: K): Readonly<Schema[K]> {
  * 只有进程被强杀时可能丢最后这一小段的修改。
  */
 const STORE_FLUSH_MS = 300
+const STORE_RETRY_MS = 5_000
 const dirtyKeys = new Set<keyof Schema>()
 let storeFlushTimer: NodeJS.Timeout | null = null
 
 /** 把待写的键一次写进磁盘；退出、重启、导出前调用 */
 export function flushStore(): void {
+  if (snapshot && dirtyKeys.size) {
+    const patch: Partial<Schema> = {}
+    for (const key of dirtyKeys) (patch as Record<string, unknown>)[key] = snapshot[key]
+    // 只有落盘成功才能清标记和取消定时器。手动刷盘失败时，待写修改仍会按原计划重试。
+    store.set(patch)
+    dirtyKeys.clear()
+  }
   if (storeFlushTimer) {
     clearTimeout(storeFlushTimer)
     storeFlushTimer = null
   }
-  if (!snapshot || !dirtyKeys.size) return
-  const patch: Partial<Schema> = {}
-  for (const key of dirtyKeys) (patch as Record<string, unknown>)[key] = snapshot[key]
-  dirtyKeys.clear()
-  // 对象形式的 set 一次写完全部键：只读一次文件、只加密写一次
-  ;(store.set as (patch: Partial<Schema>) => void)(patch)
+}
+
+function flushInBackground(): void {
+  try {
+    flushStore()
+  } catch (error) {
+    console.error('[Store] 保存失败，稍后重试', error)
+    storeFlushTimer = setTimeout(flushInBackground, STORE_RETRY_MS)
+    storeFlushTimer.unref?.()
+  }
 }
 
 function write<K extends keyof Schema>(key: K, value: Schema[K]): void {
@@ -218,7 +230,17 @@ function write<K extends keyof Schema>(key: K, value: Schema[K]): void {
   snapshot[key] = JSON.parse(JSON.stringify(value)) as Schema[K]
   dirtyKeys.add(key)
   if (storeFlushTimer) return
-  storeFlushTimer = setTimeout(flushStore, STORE_FLUSH_MS)
+  storeFlushTimer = setTimeout(flushInBackground, STORE_FLUSH_MS)
+}
+
+/** 导入的多个分区一次提交，失败时保留旧快照，不能让定时器稍后写回失败的导入。 */
+export type ImportedStoreData = Partial<Pick<Schema, 'accountData' | 'keyData' | 'proxyApiKeys' | 'proxyConfig'>>
+
+export function commitImportedData(data: ImportedStoreData): void {
+  flushStore()
+  if (!Object.keys(data).length) return
+  store.set(data)
+  snapshot = null
 }
 
 // 兜底：任何退出路径（含 app.exit）在进程结束前都把没写的写掉
@@ -228,12 +250,13 @@ process.on('exit', flushStore)
 
 /** 主库回到出厂默认值 */
 export function resetStoreData(): void {
-  // 清空前丢掉待写的修改，否则它会在清空之后把旧数据又写回去
+  // 同步清除成功后才丢掉待写的修改，避免清除失败时丢数据。
+  store.clear()
   if (storeFlushTimer) clearTimeout(storeFlushTimer)
   storeFlushTimer = null
   dirtyKeys.clear()
-  store.clear()
   snapshot = null
+  payloadMigrated = false
 }
 
 /** 有改写前快照的桌面 agent（即当前写入过、还没还原的那些） */
@@ -354,29 +377,29 @@ export function saveProxyConfig(patch: Partial<ProxyConfig>): ProxyConfig {
 }
 
 /**
- * 取出主库里残留的反代用量统计并从主库删掉。
+ * 取出主库里残留的反代用量统计，等新库确认写入后再清理。
  * 统计存在单独的 kiro-proxy-usage 文件（见 proxyUsageStore），这里只在首次载入时调一次，
  * 把主库里残留的数据交过去。
  */
-export function takeLegacyProxyUsage(): {
+export function readLegacyProxyUsage(): {
   accounts: ProxyAccountUsage[]
   keys: Record<string, ProxyKeyUsage>
 } {
   const accounts = read('proxyUsage') as ProxyAccountUsage[] | undefined
   const keys = read('proxyKeyUsage') as Record<string, ProxyKeyUsage> | undefined
-  /*
-   * 用内存快照判断有没有残留，不用 store.has：它每次都要同步读文件、pbkdf2 派生密钥、解密。
-   * 这两个键没有任何 write 路径，快照里的有无与磁盘上一致。
-   */
-  snapshot ??= store.store
-  if ('proxyUsage' in snapshot || 'proxyKeyUsage' in snapshot) {
-    store.delete('proxyUsage')
-    store.delete('proxyKeyUsage')
-    snapshot = null
-  }
   return {
     accounts: Array.isArray(accounts) ? accounts : [],
     keys: keys && typeof keys === 'object' ? keys : {}
+  }
+}
+
+/** 只清理已搬走的两项，快照残留的待写账号、配置和迁移标记必须保留。 */
+export function clearLegacyProxyUsage(): void {
+  snapshot ??= store.store
+  for (const key of ['proxyUsage', 'proxyKeyUsage'] as const) {
+    if (!(key in snapshot)) continue
+    store.delete(key)
+    delete snapshot[key]
   }
 }
 

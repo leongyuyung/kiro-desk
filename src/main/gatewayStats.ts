@@ -34,6 +34,18 @@ const recentByKey = new Map<string, number[]>()
 /** 已删除的 Key：阻止删除前尚未结束的流式响应把统计重新写回磁盘。 */
 const discardedKeys = new Set<string>()
 
+// 请求发出时保存统计代次。重置后即使同一毫秒有新请求，旧响应和延迟解压的积分也不能回填。
+let globalGeneration = Symbol()
+const keyGenerations = new Map<string, symbol>()
+
+function generationFor(keyId: string): symbol {
+  return keyGenerations.get(keyId) ?? globalGeneration
+}
+
+function isCurrent(keyId: string, generation: symbol): boolean {
+  return !discardedKeys.has(keyId) && generation === generationFor(keyId)
+}
+
 function recentFor(keyId: string): number[] {
   let list = recentByKey.get(keyId)
   if (!list) {
@@ -59,11 +71,12 @@ function mutate(keyId: string, fn: (s: KeyGatewayUsageStats) => void): KeyGatewa
  * 若混在一起，用户发一次对话会看到「请求 5、成功率 40%」这种既看不懂
  * 又不反映对话质量的数字，所以成功率只按对话请求算。
  */
-export function recordRequest(keyId: string, isChat: boolean): void {
-  if (discardedKeys.has(keyId)) return
+export function recordRequest(keyId: string, isChat: boolean): symbol {
+  const generation = generationFor(keyId)
+  if (discardedKeys.has(keyId)) return generation
   if (!isChat) {
     mutate(keyId, (s) => void s.auxRequests++)
-    return
+    return generation
   }
   const now = Date.now()
   mutate(keyId, (s) => {
@@ -75,6 +88,7 @@ export function recordRequest(keyId: string, isChat: boolean): void {
   trimRecent(recent, now)
   // 时间序列不在这里写：请求与结果必须落在同一个分钟桶，否则会出现
   // 「成功数 > 请求数」。统一等响应回来后按请求发起时间一次写入（见 recordResponse）。
+  return generation
 }
 
 /**
@@ -87,9 +101,10 @@ export function recordResponse(
   keyId: string,
   status: number,
   isChat: boolean,
-  startedAt?: number
+  startedAt?: number,
+  generation = generationFor(keyId)
 ): void {
-  if (discardedKeys.has(keyId)) return
+  if (!isCurrent(keyId, generation)) return
   const ok = status >= 200 && status < 300
   if (!isChat) {
     if (!ok) mutate(keyId, (s) => void s.auxFailed++)
@@ -201,7 +216,7 @@ const MAX_SSE_LINE = 4 * 1024 * 1024
  * /v1/responses 的 SSE 用量收集器。
  * 按行切分，只解析 data: 行；跨 chunk 的半行留到下一次。kiro-agent 也是按行读的。
  */
-function createSseCollector(keyId: string, label: string, startedAt?: number): UsageCollector {
+function createSseCollector(keyId: string, label: string, generation: symbol, startedAt?: number): UsageCollector {
   let pending = ''
   const decoder = new StringDecoder('utf8')
   let hit = false
@@ -240,7 +255,7 @@ function createSseCollector(keyId: string, label: string, startedAt?: number): U
       encoding = value
     },
     feed(chunk: Buffer): void {
-      if (gaveUp || discardedKeys.has(keyId)) return
+      if (gaveUp || !isCurrent(keyId, generation)) return
       try {
         byteCount += chunk.length
         const text = decoder.write(chunk)
@@ -264,7 +279,7 @@ function createSseCollector(keyId: string, label: string, startedAt?: number): U
       }
     },
     finish(): void {
-      if (discardedKeys.has(keyId)) return
+      if (!isCurrent(keyId, generation)) return
       try {
         if (!gaveUp) {
           pending += decoder.end()
@@ -299,9 +314,10 @@ export function createUsageCollector(
   label: string,
   /** 该次请求发起的时间，积分要和请求归到同一个分钟桶 */
   startedAt?: number,
-  format: ChatStreamFormat = 'event-stream'
+  format: ChatStreamFormat = 'event-stream',
+  generation = generationFor(keyId)
 ): UsageCollector {
-  if (format === 'sse') return createSseCollector(keyId, label, startedAt)
+  if (format === 'sse') return createSseCollector(keyId, label, generation, startedAt)
   let buffer: Buffer = Buffer.alloc(0)
   let hit = false
   let frameCount = 0
@@ -315,7 +331,7 @@ export function createUsageCollector(
       encoding = value
     },
     feed(chunk: Buffer): void {
-      if (discardedKeys.has(keyId)) return
+      if (!isCurrent(keyId, generation)) return
       try {
         byteCount += chunk.length
         buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk
@@ -347,7 +363,7 @@ export function createUsageCollector(
       }
     },
     finish(): void {
-      if (discardedKeys.has(keyId)) return
+      if (!isCurrent(keyId, generation)) return
       if (hit) {
         const s = getTotals(keyId)
         log(
@@ -391,14 +407,21 @@ export function getGatewayStats(): Record<string, KeyGatewayUsageStats> {
 export function discardGatewayStats(keyId: string): void {
   if (!keyId) return
   discardedKeys.add(keyId)
+  keyGenerations.delete(keyId)
   recentByKey.delete(keyId)
   clearGatewayHistory(keyId)
 }
 
 /** 清空统计与历史：仅在用户手动重置时调用。关闭网关不清空，累计值要长期保留 */
 export function resetGatewayStats(keyId?: string): void {
-  if (keyId) recentByKey.delete(keyId)
-  else recentByKey.clear()
+  if (keyId) {
+    keyGenerations.set(keyId, Symbol())
+    recentByKey.delete(keyId)
+  } else {
+    globalGeneration = Symbol()
+    keyGenerations.clear()
+    recentByKey.clear()
+  }
   clearGatewayHistory(keyId)
 }
 

@@ -18,12 +18,10 @@ import { codeWhispererEndpoint, qEndpoint } from './kiroEndpoints'
 import { KIRO_BUILDER_ID_PLACEHOLDER_ARN, KIRO_SOCIAL_PROFILE_ARN, isSocialLogin } from './kiroAuth'
 import { httpStream } from './net'
 import { log } from './logger'
-import { refreshAccountToken } from './accountService'
+import { refreshBackgroundAccount } from './proactiveRenewal'
 import { sleep } from './utils'
 import {
-  getAccountData,
   getProxyModels,
-  setAccountData,
   setProxyModels,
   viewAccountData,
   viewKeyData
@@ -280,24 +278,8 @@ function refreshOnce(account: Account): Promise<Account> {
 }
 
 async function doRefresh(account: Account): Promise<Account> {
-  const result = await refreshAccountToken(account)
-  const data = getAccountData()
-  const index = data.accounts.findIndex((a) => a.id === account.id)
-  const updated: Account = {
-    ...account,
-    credentials: {
-      ...account.credentials,
-      accessToken: result.accessToken,
-      refreshToken: result.refreshToken,
-      expiresAt: Date.now() + result.expiresIn * 1000
-    },
-    status: 'active',
-    lastError: undefined
-  }
-  if (index >= 0) {
-    data.accounts[index] = { ...data.accounts[index], ...updated, isActive: data.accounts[index].isActive }
-    await setAccountData(data).catch(() => undefined)
-  }
+  const updated = await refreshBackgroundAccount(account, 'proxy')
+  if (!updated || isTrashed(updated)) throw new Error('The account was deleted, moved to Trash, or its credentials were replaced.')
   return updated
 }
 
@@ -384,32 +366,35 @@ class ToolAssembler {
 
   push(data: Record<string, unknown>): void {
     const id = typeof data.toolUseId === 'string' && data.toolUseId ? data.toolUseId : this.lastId
-    if (!id) return
+    if (!id || !Object.keys(data).length) throw new UpstreamError('The upstream tool event is incomplete.', 502)
     this.lastId = id
 
     const entry = this.pending.get(id) ?? { toolUseId: id, name: '', raw: '' }
     if (typeof data.name === 'string' && data.name) entry.name = data.name
     if (typeof data.input === 'string') entry.raw += data.input
-    else if (data.input && typeof data.input === 'object') entry.raw = JSON.stringify(data.input)
+    else if (isPlainObject(data.input)) entry.raw = JSON.stringify(data.input)
+    else if (data.input != null) throw new UpstreamError('Upstream tool arguments must be a JSON object.', 502)
     this.pending.set(id, entry)
 
-    if (data.stop === true) this.flush(id)
+    if (data.stop === true) this.flush(id, true)
   }
 
-  private flush(id: string): void {
+  private flush(id: string, stopped = false): void {
     const entry = this.pending.get(id)
     if (!entry) return
     this.pending.delete(id)
-    let input: Record<string, unknown> = {}
-    if (entry.raw.trim()) {
+    const raw = entry.raw.trim()
+    if (!entry.name || (!stopped && !raw)) throw new UpstreamError('The upstream tool call is incomplete.', 502)
+    let input: unknown = {}
+    if (raw) {
       try {
-        const parsed = JSON.parse(entry.raw)
-        if (isPlainObject(parsed)) input = parsed
+        input = JSON.parse(raw)
       } catch {
-        // 上游偶发给出截断的 JSON；丢掉参数也比整轮失败好，客户端会收到空参数调用
-        input = {}
+        // 不能把截断的参数替换为 {}，否则客户端可能执行含义完全不同的操作。
+        throw new UpstreamError('The upstream tool arguments contain incomplete JSON.', 502)
       }
     }
+    if (!isPlainObject(input)) throw new UpstreamError('Upstream tool arguments must be a JSON object.', 502)
     this.emit({ toolUseId: entry.toolUseId, name: this.restoreName(entry.name), input })
   }
 
@@ -441,6 +426,25 @@ interface ParseOutcome {
   reportedModel?: string
 }
 
+/** 每次实际发送都单独收集用量，流中途报错时保留已收到的计费事件。 */
+interface StreamReadings {
+  credits?: number
+  contextPercent?: number
+  reportedModel?: string
+}
+
+type ReportedUsage = Pick<ParseOutcome, 'credits' | 'inputTokens'>
+
+function usageOf(readings: StreamReadings, modelId: string): ReportedUsage {
+  const { credits, contextPercent, reportedModel } = readings
+  // contextUsagePercentage 相对于实际模型的窗口。拿不到实际模型时按请求模型估算。
+  const model = reportedModel && reportedModel !== 'auto' ? reportedModel : modelId
+  return {
+    credits: credits ?? 0,
+    inputTokens: contextPercent ? Math.round((contextPercent * contextWindow(model)) / 100) : 0
+  }
+}
+
 /**
  * 在事件载荷里找上游回报的模型 id：顶层的 modelId，或往下一层对象里的 modelId。
  * 官方 SDK 的文本事件（AssistantResponseEvent）定义了这个字段，其余事件是否带取决于后端，所以都看一眼。
@@ -460,16 +464,13 @@ async function parseStream(
   body: ReadableStream<Uint8Array>,
   modelId: string,
   toolNameMap: Map<string, string>,
-  callbacks: UpstreamCallbacks
+  callbacks: UpstreamCallbacks,
+  readings: StreamReadings
 ): Promise<ParseOutcome> {
-  const reader = body.getReader()
   let buffer: Buffer = Buffer.alloc(0)
   let stopReason = ''
-  let credits = 0
-  let contextPercent = 0
   let toolCalls = 0
   let sawOutput = false
-  let reportedModel: string | undefined
 
   const assembler = new ToolAssembler(
     (name) => toolNameMap.get(name) ?? name,
@@ -480,9 +481,8 @@ async function parseStream(
     }
   )
 
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
+  // 异常帧、无效的工具参数或下游写入异常都会提前退出，由迭代器取消上游读取。
+  for await (const value of body) {
     // 零拷贝视图：fetch 每次读出的块都独占自己的 ArrayBuffer，之后不会被改写；缓冲为空时直接用它，免去两次复制
     const chunk = Buffer.from(value.buffer, value.byteOffset, value.byteLength)
     buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk
@@ -497,12 +497,11 @@ async function parseStream(
       if (messageType === 'exception' || frame.headers[':exception-type']) {
         const kind = frame.headers[':exception-type'] || 'Exception'
         const detail = typeof data.message === 'string' ? data.message : ''
-        await reader.cancel().catch(() => undefined)
         throw new UpstreamError(`${kind}${detail ? `: ${detail}` : ''}`)
       }
 
       // 以最后一次回报为准：同一个请求里各事件报的应当一致，这样即使只有个别事件带它也能拿到
-      reportedModel = findReportedModel(data) ?? reportedModel
+      readings.reportedModel = findReportedModel(data) ?? readings.reportedModel
 
       switch (eventType) {
         case 'assistantResponseEvent':
@@ -523,11 +522,13 @@ async function parseStream(
           assembler.push(data)
           break
         case 'meteringEvent':
-          if (typeof data.usage === 'number') credits += data.usage
+          if (typeof data.usage === 'number' && Number.isFinite(data.usage)) {
+            readings.credits = (readings.credits ?? 0) + data.usage
+          }
           break
         case 'contextUsageEvent':
-          if (typeof data.contextUsagePercentage === 'number') {
-            contextPercent = data.contextUsagePercentage
+          if (typeof data.contextUsagePercentage === 'number' && Number.isFinite(data.contextUsagePercentage)) {
+            readings.contextPercent = data.contextUsagePercentage
           }
           break
         case 'metadataEvent':
@@ -541,25 +542,14 @@ async function parseStream(
     }
   }
 
+  if (buffer.length) throw new UpstreamError('The upstream event stream ended inside a frame.', 502)
   assembler.flushAll()
   return {
     stopReason,
-    credits,
-    /*
-     * contextUsagePercentage 是相对实际模型的窗口算的，所以要按实际模型换算。
-     * 上游回报了具体模型就用它（以后官方若对 auto 回报，换算也跟着对）；
-     * 否则用请求的模型，auto 拿不到实际模型只能按 200K 保守估。
-     */
-    inputTokens: contextPercent
-      ? Math.round(
-          (contextPercent *
-            contextWindow(reportedModel && reportedModel !== 'auto' ? reportedModel : modelId)) /
-            100
-        )
-      : 0,
+    ...usageOf(readings, modelId),
     toolCalls,
     sawOutput,
-    reportedModel
+    reportedModel: readings.reportedModel
   }
 }
 
@@ -579,6 +569,10 @@ export interface CallOptions {
   signal?: AbortSignal
   /** 有内容写给客户端后返回 false，届时不再重试 */
   canRetry: () => boolean
+  /** 丢弃本次未写给客户端的内容。切换端点也会触发，不能只在换账号时清理。 */
+  onDiscard?: () => void
+  /** 失败或取消前已收到的用量，独立于能否重试和输出回滚。 */
+  onFailedUsage?: (member: PoolIdentity, usage: ReportedUsage) => void
   /** 每次准备用某个账号 / Key 发请求时通知调用方，用于日志展示 */
   onAttempt?: (member: PoolIdentity, attempt: number) => void
   /**
@@ -746,6 +740,7 @@ async function attemptOnce(
     options.onRequestBytes?.(Buffer.byteLength(body))
     for (const endpoint of prepared.endpoints) {
       if (aborted(options.signal)) throw new UpstreamError('客户端已断开', 499)
+      const readings: StreamReadings = {}
       try {
         const res = await httpStream(endpoint.url, {
           method: 'POST',
@@ -759,16 +754,20 @@ async function attemptOnce(
         }
         options.onTiming?.('headers')
         options.onEndpoint?.(new URL(endpoint.url).host)
-        const outcome = await parseStream(res.body, options.modelId, options.toolNameMap, callbacks)
+        const outcome = await parseStream(res.body, options.modelId, options.toolNameMap, callbacks, readings)
         if (!outcome.sawOutput) {
           throw new UpstreamError('上游返回了空响应，账号可能没有该模型的权限或额度已用尽')
         }
         return { ok: true, endpoint: endpoint.name, outcome }
       } catch (error) {
+        if (readings.credits != null || readings.contextPercent != null) {
+          options.onFailedUsage?.(prepared.identity, usageOf(readings, options.modelId))
+        }
         if (aborted(options.signal)) throw new UpstreamError('客户端已断开', 499)
         const err = error instanceof UpstreamError ? error : new UpstreamError(errorMessage(error))
         // 已经写给客户端了，任何重试都会让回复错乱
         if (!options.canRetry()) throw err
+        options.onDiscard?.()
         lastError = err
         // 授权类错误换端点没意义，换下一个 profileArn 候选
         if (isAuthStatus(err.status)) break

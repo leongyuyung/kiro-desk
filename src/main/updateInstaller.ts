@@ -18,6 +18,8 @@ import { app } from 'electron'
 import { spawn } from 'child_process'
 import { createHash } from 'crypto'
 import { createReadStream, createWriteStream, existsSync, promises as fsp, constants as fsConstants } from 'fs'
+import { once } from 'node:events'
+import { finished } from 'node:stream/promises'
 import type { Hash } from 'crypto'
 import * as path from 'path'
 import { httpStream } from './net'
@@ -233,10 +235,12 @@ export async function downloadUpdate(version: string): Promise<UpdateProgress> {
     const offset = await prepareResume(asset, version, target, partial)
     if (offset > 0) console.log(`[Update] 从 ${offset} / ${asset.size} 字节处继续下载`)
     const hash = await streamToFile(asset, partial, signal, offset)
+    signal.throwIfAborted()
 
     // 校验结果不论是否一致都带给界面，让用户能对照两边的值
     update({ phase: 'verifying', speed: 0, actualSha256: hash })
     const stat = await fsp.stat(partial)
+    signal.throwIfAborted()
     if (stat.size !== asset.size) {
       discard = true
       throw new Error(`The download is incomplete (${stat.size} of ${asset.size} bytes). Try again.`)
@@ -246,8 +250,10 @@ export async function downloadUpdate(version: string): Promise<UpdateProgress> {
       throw new Error('Installer verification failed. The damaged download was removed; try again.')
     }
     await fsp.rm(target, { force: true })
+    signal.throwIfAborted()
     await fsp.rename(partial, target)
     if (process.platform !== 'win32') await fsp.chmod(target, 0o755)
+    signal.throwIfAborted()
 
     readyFile = target
     readyAsset = { ...asset }
@@ -317,11 +323,21 @@ async function streamToFile(asset: UpdateAsset, file: string, signal: AbortSigna
     }
     if (res.status === 206) start = offset
   }
-  if (!res.ok || !res.body) throw new Error(`GitHub download failed (HTTP ${res.status}).`)
+  if (!res.ok || !res.body) {
+    await res.body?.cancel().catch(() => undefined)
+    throw new Error(`GitHub download failed (HTTP ${res.status}).`)
+  }
 
   if (start > 0) await hashPrefix(file, start, hash)
+  if (signal.aborted) {
+    await res.body.cancel().catch(() => undefined)
+    signal.throwIfAborted()
+  }
   const out = createWriteStream(file, { flags: start > 0 ? 'a' : 'w' })
   const reader = res.body.getReader()
+  // 打开、写入或关闭文件都可能异步失败。及时取消网络读取，finally 里再把原始错误传给调用方。
+  const written = finished(out, { cleanup: true })
+  void written.catch(() => reader.cancel().catch(() => undefined))
 
   // 卡住检测：一段时间没收到数据就中断。复用同一个 signal 的话会被当成「用户取消」，这里单独记原因
   let stalled = false
@@ -353,7 +369,7 @@ async function streamToFile(asset: UpdateAsset, file: string, signal: AbortSigna
       hash.update(value)
       received += value.byteLength
       windowBytes += value.byteLength
-      if (!out.write(value)) await new Promise<void>((resolve) => out.once('drain', resolve))
+      if (!out.write(value)) await once(out, 'drain')
 
       const now = Date.now()
       if (now - lastEmit >= PROGRESS_INTERVAL_MS) {
@@ -378,7 +394,8 @@ async function streamToFile(asset: UpdateAsset, file: string, signal: AbortSigna
   } finally {
     if (stallTimer) clearTimeout(stallTimer)
     signal.removeEventListener('abort', onAbort)
-    await new Promise<void>((resolve) => out.end(() => resolve()))
+    out.end()
+    await written
   }
   return hash.digest('hex')
 }

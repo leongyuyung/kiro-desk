@@ -532,7 +532,7 @@ export async function syncKey(id: string): Promise<KeyGatewayData> {
   } catch (error) {
     const latest = getKeyData()
     const current = latest.keys.find((item) => item.id === id)
-    if (current && current.key === source.key) {
+    if (current && current.key === source.key && current.region === source.region) {
       current.lastError = errorMessage(error)
       // 失败也算检查过：自动刷新按「最久未检查」排队，失败的沉到队尾，不会每轮都卡在队首
       current.lastCheckedAt = Date.now()
@@ -544,6 +544,8 @@ export async function syncKey(id: string): Promise<KeyGatewayData> {
   const latest = getKeyData()
   const current = latest.keys.find((item) => item.id === id)
   if (!current || current.key !== source.key) throw new Error('API Key 已被删除或替换')
+  // 换区会清空旧额度与历史，旧区域的在途请求不能把它们写回。
+  if (current.region !== source.region) throw new Error('The API key region changed. The previous region response was ignored.')
   current.subscription = info.subscriptionTitle
   current.tier = info.tier
   current.usedCredits = info.used ?? undefined

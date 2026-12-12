@@ -33,6 +33,7 @@ import {
   type ServerSearchBlock,
   MAX_WEB_SEARCH_ROUNDS,
   WEB_SEARCH_TOOL,
+  type BuiltPayload,
   type CollectedResult,
   type NormalizedRequest,
   type NormMessage,
@@ -48,7 +49,6 @@ import {
   fetchProxyModels,
   poolMembers,
   poolOptionsFrom,
-  type CallOptions,
   type UpstreamCallbacks
 } from './proxyUpstream'
 import { formatSearchResults, kiroWebSearch, type WebSearchResult } from './kiroWebSearch'
@@ -815,9 +815,9 @@ function adminRoute(path: string, url: URL): unknown {
     return {
       // 精简字段、时间正序
       recentRequests: recentRequests(limit),
-      // 我们的完整日志：新的在前，带协议、档位、重试过程等
       total: logs.length,
-      logs: logs.slice(0, limit)
+      // HTTP 管理接口可由其他客户端调用，完整密钥只保留在本机日志中。
+      logs: logs.slice(0, limit).map(({ keyValue: _keyValue, ...entry }) => entry)
     }
   }
 
@@ -1057,7 +1057,7 @@ async function handleChat(ctx: HandleContext): Promise<void> {
   if (restoredSearches) log('debug', `[Proxy] 已为历史补回 ${restoredSearches} 次联网搜索的结果`)
 
   const payloadLimit = payloadLimitBytes()
-  const { payload, toolNameMap, estimatedInputTokens } = buildKiroPayload(
+  const initial = buildKiroPayload(
     request,
     mapped.modelId,
     undefined,
@@ -1078,17 +1078,17 @@ async function handleChat(ctx: HandleContext): Promise<void> {
     state: 'pending'
   })
 
-  /** 记到 Key 名下；成功失败都记，失败的积分和输出自然是 0 */
-  const recordKey = (ok: boolean, credits: number): void => {
+  /** 每个客户端请求只记一次，含所有搜索轮次和失败尝试中上游已回报的用量。 */
+  const recordKey = (ok: boolean): void => {
     if (!ctx.keyValue) return
     recordKeyUsage(ctx.keyValue, {
       at: Date.now(),
       model: mapped.modelId,
       protocol,
       ok,
-      credits,
-      inputTokens: ok ? collected.usage.inputTokens : 0,
-      outputTokens: ok ? collected.usage.outputTokens : 0,
+      credits: entry.credits ?? 0,
+      inputTokens: collected.usage.inputTokens,
+      outputTokens: collected.usage.outputTokens,
       durationMs: Date.now() - startedAtMs
     })
   }
@@ -1100,7 +1100,7 @@ async function handleChat(ctx: HandleContext): Promise<void> {
     thinking: '',
     toolCalls: [],
     stopReason: 'end_turn',
-    usage: { inputTokens: estimatedInputTokens, outputTokens: 0 }
+    usage: { inputTokens: 0, outputTokens: 0 }
   }
   const events: StreamEventCounts = { text: 0, thinking: 0, toolCalls: 0, searchCalls: 0 }
   // 同一个对象挂到日志上：计数随流实时更新，请求详情里的「流详情」不依赖「记录流事件」开关
@@ -1144,7 +1144,7 @@ async function handleChat(ctx: HandleContext): Promise<void> {
   const ensureStreamStarted = (): void => {
     if (!writer || writer.flushed) return
     startSse(res)
-    if (writer instanceof AnthropicSseWriter) writer.start(estimatedInputTokens)
+    if (writer instanceof AnthropicSseWriter) writer.start(initial.estimatedInputTokens)
     else writer.start()
   }
 
@@ -1207,39 +1207,77 @@ async function handleChat(ctx: HandleContext): Promise<void> {
     }
   }
 
-  /** 每轮的公共参数；配置在调用时现读，与逐次手写一致 */
-  const baseOptions = (
-    roundPayload: Record<string, unknown>,
-    roundToolNameMap: Map<string, string>
-  ): CallOptions => ({
-    payload: roundPayload,
-    modelId: mapped.modelId,
-    toolNameMap: roundToolNameMap,
-    endpoint: config.endpoint,
-    pool: poolOptionsFrom(config),
-    retryEnabled: config.retryEnabled,
-    maxRetries: config.maxRetries,
-    retryDelayMs: config.retryDelayMs,
-    signal: ctx.signal,
-    // 已经往客户端写过内容就不能重发整轮，会出现两段拼接的回复
-    canRetry: () => !writer?.flushed,
-    onAttempt: (account, attempt) => {
-      entry.accountId = account.id
-      entry.accountEmail = account.email
-      entry.attempts = attempt
-      touchLog(entry, true)
+  let pendingSince = 0
+  const runRound = async (built: BuiltPayload) => {
+    let started = Date.now()
+    // 失败时只记上游明确回报的用量，不用本地估值补全已丢弃的内容。
+    const recordAttempt = (
+      account: Pick<Account, 'id' | 'email'>,
+      usage: { credits: number; inputTokens: number; outputTokens: number; failed: boolean }
+    ): void => {
+      const now = Date.now()
+      recordUsage(account, { ...usage, durationMs: now - started })
+      pendingSince = 0
+      started = now
+      stats.credits += usage.credits
+      stats.inputTokens += usage.inputTokens
+      stats.outputTokens += usage.outputTokens
+      collected.usage.inputTokens += usage.inputTokens
+      collected.usage.outputTokens += usage.outputTokens
+      entry.credits = (entry.credits ?? 0) + usage.credits
+      entry.inputTokens = collected.usage.inputTokens
+      entry.outputTokens = collected.usage.outputTokens
     }
-  })
-
-  try {
-    let result = await callUpstream(
+    // 同一轮的端点切换、重试和换号共用这个起点，保留前面已完成的搜索轮。
+    const before = {
+      text: collected.text,
+      thinking: collected.thinking,
+      tools: collected.toolCalls.length,
+      searches: searchCalls.length,
+      outputTypes: entry.outputTypes.length,
+      events: { ...events },
+      firstTokenAt
+    }
+    const result = await callUpstream(
       {
-        ...baseOptions(payload, toolNameMap),
+        payload: built.payload,
+        modelId: mapped.modelId,
+        toolNameMap: built.toolNameMap,
+        endpoint: config.endpoint,
+        pool: poolOptionsFrom(config),
+        retryEnabled: config.retryEnabled,
+        maxRetries: config.maxRetries,
+        retryDelayMs: config.retryDelayMs,
+        signal: ctx.signal,
+        canRetry: () => !writer?.flushed,
+        onFailedUsage: (account, usage) => {
+          recordAttempt(account, { ...usage, failed: true, outputTokens: 0 })
+        },
+        onDiscard: () => {
+          collected.text = before.text
+          collected.thinking = before.thinking
+          collected.toolCalls.length = before.tools
+          searchCalls.length = before.searches
+          entry.outputTypes.length = before.outputTypes
+          Object.assign(events, before.events)
+          if (!before.firstTokenAt) {
+            firstTokenAt = 0
+            entry.firstTokenMs = undefined
+            entry.state = 'pending'
+          }
+        },
+        onAttempt: (account) => {
+          pendingSince = started
+          entry.accountId = account.id
+          entry.accountEmail = account.email
+          entry.attempts++
+          touchLog(entry, true)
+        },
         onRequestBytes: (bytes) => {
-          entry.requestBytes = bytes
+          if (!searchRounds) entry.requestBytes = bytes
         },
         onEndpoint: (host) => {
-          entry.endpoint = host
+          if (!searchRounds) entry.endpoint = host
         },
         // 只记首字之前的：换号重试时以最后一次为准，正好对应最终出字的那次
         onTiming: (phase) => {
@@ -1251,6 +1289,24 @@ async function handleChat(ctx: HandleContext): Promise<void> {
       },
       callbacks
     )
+
+    // 只估算本轮模型生成的内容，避免重复计算上一轮文字和反代插入的搜索标记。
+    const roundText = collected.text.slice(before.text.length)
+    const tools = collected.toolCalls.slice(before.tools).concat(searchCalls.slice(before.searches))
+    const inputTokens = result.inputTokens || built.estimatedInputTokens
+    const outputTokens =
+      estimateTokens(roundText) +
+      estimateTokens(collected.thinking.slice(before.thinking.length)) +
+      tools.reduce((sum, call) => sum + estimateTokens(JSON.stringify(call.input)), 0)
+    recordAttempt(result.account, { credits: result.credits, failed: false, inputTokens, outputTokens })
+    entry.toolCalls = (entry.toolCalls ?? 0) + result.toolCalls
+    entry.retries.push(...result.retries)
+    entry.upstreamModel = result.reportedModel
+    return { ...result, roundText }
+  }
+
+  try {
+    let result = await runRound(initial)
 
     /*
      * 搜索循环：只有「这一轮除了搜索没干别的」才继续。
@@ -1276,6 +1332,7 @@ async function handleChat(ctx: HandleContext): Promise<void> {
         try {
           const results = await searchWithPool(query)
           searchesDone++
+          entry.webSearches = searchesDone
           text = formatSearchResults(query, results)
           // 结果留给后续请求：模型搜完接着调客户端工具时，客户端历史里没有这些结果
           rememberSearch(query, text)
@@ -1323,7 +1380,7 @@ async function handleChat(ctx: HandleContext): Promise<void> {
       // 把这一轮补进历史，再让模型接着说
       request.messages.push({
         role: 'assistant',
-        text: collected.text,
+        text: result.roundText,
         images: [],
         toolUses,
         toolResults: []
@@ -1331,22 +1388,15 @@ async function handleChat(ctx: HandleContext): Promise<void> {
       request.messages.push({ role: 'user', text: '', images: [], toolUses: [], toolResults })
 
       const next = buildKiroPayload(request, mapped.modelId, undefined, requestFields, payloadLimit)
-      // 后续轮不传 onRequestBytes / onEndpoint / onTiming：日志里的请求体大小、端点与耗时只记首轮
-      result = await callUpstream(baseOptions(next.payload, next.toolNameMap), callbacks)
+      result = await runRound(next)
     }
 
     if (searchesDone) {
-      entry.webSearches = searchesDone
       markOutput(entry, 'webSearch')
       log('info', `[Proxy] 本次请求执行了 ${searchesDone} 次联网搜索（${searchRounds} 轮）`)
     }
 
     collected.stopReason = normalizeStopReason(result.stopReason, collected.toolCalls.length > 0)
-    collected.usage.inputTokens = result.inputTokens || estimatedInputTokens
-    collected.usage.outputTokens =
-      estimateTokens(collected.text) +
-      estimateTokens(collected.thinking) +
-      collected.toolCalls.reduce((sum, call) => sum + estimateTokens(JSON.stringify(call.input)), 0)
 
     if (writer) {
       ensureStreamStarted()
@@ -1371,27 +1421,10 @@ async function handleChat(ctx: HandleContext): Promise<void> {
     }
 
     stats.succeeded++
-    stats.credits += result.credits
-    stats.inputTokens += collected.usage.inputTokens
-    stats.outputTokens += collected.usage.outputTokens
-    recordUsage(result.account, {
-      credits: result.credits,
-      failed: false,
-      inputTokens: collected.usage.inputTokens,
-      outputTokens: collected.usage.outputTokens,
-      durationMs: Date.now() - startedAtMs
-    })
-    recordKey(true, result.credits)
+    recordKey(true)
 
     entry.state = 'success'
     entry.httpStatus = 200
-    entry.attempts = result.attempts
-    entry.retries = result.retries
-    entry.credits = result.credits
-    entry.inputTokens = collected.usage.inputTokens
-    entry.outputTokens = collected.usage.outputTokens
-    entry.toolCalls = result.toolCalls
-    entry.upstreamModel = result.reportedModel
     entry.durationMs = Date.now() - startedAtMs
     touchLog(entry, true)
     pushStatus()
@@ -1399,7 +1432,7 @@ async function handleChat(ctx: HandleContext): Promise<void> {
       log(
         'info',
         `[Proxy] ${ctx.path} ${mapped.modelId}${effort ? ` · ${effort}` : ''} ${result.account.email} ` +
-          `${entry.durationMs}ms 积分 ${result.credits.toFixed(4)}`
+          `${entry.durationMs}ms 积分 ${(entry.credits ?? 0).toFixed(4)}`
       )
     }
     logStreamSummary(true)
@@ -1408,13 +1441,13 @@ async function handleChat(ctx: HandleContext): Promise<void> {
     const message = errorMessage(error)
 
     stats.failed++
-    // 客户端自己断开（499）不算这个 Key 的失败请求
-    if (status !== 499) recordKey(false, 0)
+    // 客户端断开（499）且没有收到任何用量时，不计 Key 用量。
+    if (status !== 499 || entry.credits != null) recordKey(false)
     // 真打到过某个账号才记到它名下；没选出账号就失败的（比如没有可用账号）不归任何人
-    if (status !== 499 && entry.accountId && entry.accountEmail) {
+    if (status !== 499 && pendingSince && entry.accountId && entry.accountEmail) {
       recordUsage(
         { id: entry.accountId, email: entry.accountEmail },
-        { credits: 0, failed: true, inputTokens: 0, outputTokens: 0, durationMs: Date.now() - startedAtMs }
+        { credits: 0, failed: true, inputTokens: 0, outputTokens: 0, durationMs: Date.now() - pendingSince }
       )
     }
     entry.state = 'error'

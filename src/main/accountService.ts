@@ -294,9 +294,12 @@ export async function verifyCredentials(input: VerifyCredentialsInput): Promise<
  * 查询账号最新的订阅、用量与积分。
  * accessToken 过期（401）时会用 refreshToken 自动续一次并重试。
  */
-export async function checkAccountStatus(account: Account): Promise<AccountSnapshot> {
-  const { accessToken, refreshToken, clientId, clientSecret, region, authMethod, provider } =
-    account.credentials
+export async function checkAccountStatus(
+  account: Account,
+  renew: (account: Account) => Promise<Pick<RefreshTokenResult, 'accessToken' | 'refreshToken' | 'expiresIn'>> =
+    refreshAccountToken
+): Promise<AccountSnapshot> {
+  const { accessToken, refreshToken, clientId, clientSecret, region, authMethod, provider } = account.credentials
   const idp = resolveIdp(provider, authMethod, account.idp)
 
   if (!accessToken && !refreshToken) throw new Error('账号缺少凭证')
@@ -342,16 +345,11 @@ export async function checkAccountStatus(account: Account): Promise<AccountSnaps
     const canRefresh = !!refreshToken && (authMethod === 'social' || (!!clientId && !!clientSecret))
     if (!msg.includes('401') || !canRefresh) throw error
 
-    const refreshed = await refreshWithCredentials({
-      refreshToken,
-      clientId,
-      clientSecret,
-      region,
-      authMethod
+    // 与手动刷新、代理及主动续期共享在途请求。IPC 在重查用量之前保存轮换结果，
+    // 否则第二次查询若失败，唯一有效的 refreshToken 也会随异常丢失。
+    const refreshed = await renew(account).catch((cause) => {
+      throw new Error(`The access token expired and could not be renewed: ${errorMessage(cause) || 'Unknown error'}`)
     })
-    if (!refreshed.success || !refreshed.accessToken) {
-      throw new Error(`Token 过期且刷新失败：${refreshed.error || '未知错误'}`)
-    }
 
     const snapshot = await query(refreshed.accessToken)
     return {
@@ -390,8 +388,8 @@ export async function syncCredentialsToIde(
     // 磁盘上可能已经是轮换后的新值（本次刷新已写过盘），两者都算同一个账号
     const matchByRefresh =
       !!disk && (disk.refreshToken === previousRefreshToken || disk.refreshToken === next.refreshToken)
-    const matchBySwitch = lastSwitchedAccountId === account.id
-    if (!matchByRefresh && !matchBySwitch) {
+    // 用户可能已在 IDE 内切号或登出。上次在本应用切换过，不能证明当前磁盘仍属于它。
+    if (!matchByRefresh) {
       return {
         syncedToIde: false,
         syncSkipReason: disk
@@ -452,6 +450,29 @@ async function diskRefreshTokenFor(account: Account, usedToken: string): Promise
   const accountProvider = account.credentials.provider || account.idp
   if (disk?.provider && accountProvider && disk.provider !== accountProvider) return null
 
+  // IDE 自己轮换与用户在 IDE 内换到同一登录方式的另一个账号，都会产生新 token。
+  // 先用磁盘上的访问令牌核对身份，无法确认时保留原错误，不能轮换别人的凭证。
+  if (!disk.accessToken) return null
+  if (disk.accessToken !== account.credentials.accessToken) {
+    try {
+      const provider = disk.provider || accountProvider
+      const { usage } = await queryUsage(disk.accessToken, resolveIdp(provider, disk.authMethod), {
+        profileArn: disk.profileArn,
+        authMethod: disk.authMethod,
+        region: disk.region || account.credentials.region,
+        provider
+      })
+      const identity = usage.userInfo
+      const email = account.email?.trim().toLowerCase()
+      const sameAccount =
+        account.userId && identity?.userId
+          ? account.userId === identity.userId
+          : !!email && email === identity?.email?.trim().toLowerCase()
+      if (!sameAccount) return null
+    } catch {
+      return null
+    }
+  }
   return diskToken
 }
 

@@ -19,6 +19,7 @@ import Store from 'electron-store'
 import { existsSync, rmSync } from 'fs'
 import * as path from 'path'
 import {
+  commitImportedData,
   getAccountData,
   getBackupDir,
   getKeyData,
@@ -26,16 +27,21 @@ import {
   getProxyConfig,
   PRE_UPGRADE_STORE_COPY,
   resetStoreData,
-  saveProxyConfig,
-  setAccountData,
-  setKeyData,
-  setProxyApiKeys
+  type ImportedStoreData
 } from './store'
 import { flushUsageHistory } from './usageHistory'
 import { clearRefreshTaskLogs } from './refreshTaskLog'
 import { flushGatewayHistory } from './gatewayHistory'
 import { flushProxyData } from './proxyServer'
-import type { AccountStoreData, DataBackupSummary, KeyGatewayData, ProxyApiKey } from '../shared/types'
+import { keyUsage, replaceKeyUsage } from './proxyUsageStore'
+import {
+  DEFAULT_PROXY_CONFIG,
+  PROXY_DEFAULT_KEY_ID,
+  type AccountStoreData,
+  type DataBackupSummary,
+  type KeyGatewayData,
+  type ProxyApiKey
+} from '../shared/types'
 
 const FORMAT = 'kiro-manager-lite-data'
 /** 当前写出的结构版本；读到更大的版本仍按已知字段导入，并在摘要里提示 */
@@ -144,6 +150,98 @@ function migrate(file: DataFile): DataFile {
   return file
 }
 
+function invalid(section: string): never {
+  // 只报告分区，不能把出错的记录（可能包含凭证）带进日志或提示。
+  throw new Error(`Invalid backup data in ${section}.`)
+}
+
+const nonempty = (value: unknown): value is string => typeof value === 'string' && !!value.trim()
+const validId = (value: unknown): value is string => nonempty(value) && !Object.hasOwn(Object.prototype, value)
+const optionalString = (value: unknown): boolean => value === undefined || typeof value === 'string'
+const optionalNumber = (value: unknown): boolean => value === undefined || Number.isFinite(value)
+
+function validateRows(section: string, rows: unknown, check: (row: Json) => boolean): void {
+  if (!Array.isArray(rows)) invalid(section)
+  const ids = new Set<string>()
+  for (const row of rows) {
+    if (!isObject(row) || !validId(row.id) || ids.has(row.id) || !check(row)) invalid(section)
+    ids.add(row.id)
+  }
+}
+
+function validMembership(row: Json): boolean {
+  return optionalString(row.groupId) &&
+    (row.groupIds === undefined || (Array.isArray(row.groupIds) && row.groupIds.every(validId)))
+}
+
+function validateGroups(section: string, groups: unknown): void {
+  if (groups === undefined) return // 老备份没有分组
+  validateRows(section, groups, (row) => nonempty(row.name) && optionalNumber(row.order))
+}
+
+function validateHistory(section: string, value: unknown, fields: string[]): void {
+  if (!isObject(value)) invalid(section)
+  for (const [id, rows] of Object.entries(value)) {
+    if (!validId(id) || !Array.isArray(rows)) invalid(section)
+    for (const row of rows) {
+      if (!isObject(row) || !Number.isFinite(row.at) || !fields.every((field) => Number.isFinite(row[field]))) {
+        invalid(section)
+      }
+    }
+  }
+}
+
+/** 先校验全部已知分区，再允许预览或写入。允许旧版缺省字段和新版本额外字段。 */
+function validateSections(s: DataSections): void {
+  if (s.accounts !== undefined) {
+    if (!isObject(s.accounts) || (s.accounts.activeAccountId != null && !validId(s.accounts.activeAccountId))) {
+      invalid('accounts')
+    }
+    validateRows('accounts', s.accounts.accounts, (row) =>
+      validMembership(row) && optionalString(row.email) && isObject(row.credentials) &&
+      nonempty(row.credentials.refreshToken) && optionalString(row.credentials.accessToken) &&
+      (row.subscription === undefined || (isObject(row.subscription) && optionalString(row.subscription.title))) &&
+      (row.usage === undefined || (isObject(row.usage) && optionalNumber(row.usage.current) &&
+        optionalNumber(row.usage.limit) && optionalNumber(row.usage.percentUsed))) &&
+      (row.idp === undefined || (typeof row.idp === 'string' && ['BuilderId', 'Github', 'Google', 'Enterprise'].includes(row.idp))) &&
+      (row.status === undefined || (typeof row.status === 'string' && ['active', 'expired', 'error', 'banned', 'unknown'].includes(row.status)))
+    )
+    validateGroups('accounts.groups', s.accounts.groups)
+  }
+  if (s.apiKeys !== undefined) {
+    if (!isObject(s.apiKeys)) invalid('apiKeys')
+    validateRows('apiKeys', s.apiKeys.keys, (row) => nonempty(row.key) && optionalString(row.region) && validMembership(row))
+    validateGroups('apiKeys.groups', s.apiKeys.groups)
+  }
+  if (s.proxyApiKeys !== undefined) {
+    if (!isObject(s.proxyApiKeys)) invalid('proxyApiKeys')
+    const { defaultKey, keys } = s.proxyApiKeys
+    const validKey = (row: Json): boolean => nonempty(row.key) && optionalString(row.name) &&
+      optionalNumber(row.creditLimit) && (row.enabled === undefined || typeof row.enabled === 'boolean')
+    if (defaultKey != null && (!isObject(defaultKey) || !validKey(defaultKey))) invalid('proxyApiKeys.defaultKey')
+    if (keys !== undefined) {
+      validateRows('proxyApiKeys.keys', keys, (row) => row.id !== PROXY_DEFAULT_KEY_ID && validKey(row))
+    }
+  }
+  if (s.accountUsageHistory !== undefined) {
+    validateHistory('accountUsageHistory', s.accountUsageHistory, ['current', 'limit', 'delta'])
+  }
+  if (s.apiKeyUsageHistory !== undefined) {
+    if (!isObject(s.apiKeyUsageHistory)) invalid('apiKeyUsageHistory')
+    const { points, totals } = s.apiKeyUsageHistory
+    if (points !== undefined) validateHistory('apiKeyUsageHistory.points', points, ['requests', 'succeeded', 'credits'])
+    if (totals !== undefined) {
+      if (!isObject(totals)) invalid('apiKeyUsageHistory.totals')
+      for (const [id, row] of Object.entries(totals)) {
+        if (!validId(id) || !isObject(row) ||
+          !['requests', 'succeeded', 'failed', 'auxRequests', 'auxFailed', 'rpm', 'metered'].every((key) => optionalNumber(row[key]))) {
+          invalid('apiKeyUsageHistory.totals')
+        }
+      }
+    }
+  }
+}
+
 /** 解析并校验；不是本应用导出的文件一律拒绝 */
 export function parseBackup(text: string): DataFile {
   let parsed: unknown
@@ -157,7 +255,9 @@ export function parseBackup(text: string): DataFile {
     throw new Error('该文件不是 Kiro Manager Lite 导出的数据文件')
   }
   const version = typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 1
-  return migrate({ ...(parsed as DataFile), schemaVersion: version })
+  const file = migrate({ ...(parsed as DataFile), schemaVersion: version })
+  validateSections(file.sections)
+  return file
 }
 
 function arrayLength(value: unknown): number {
@@ -178,54 +278,117 @@ export function summarizeBackup(file: DataFile): BackupSummary {
   }
 }
 
+interface BackupWrite {
+  commit(): void
+  rollback(): void
+}
+
+function stageHistory(name: string, patch: Json): BackupWrite {
+  const target = auxStore(name)
+  const before = target.store
+  return {
+    commit: () => target.set(patch),
+    rollback: () => { target.store = before }
+  }
+}
+
+/** 反代用量不随备份导出。保留同一串密钥的本机用量，避免新密钥继承旧默认项的额度消耗。 */
+function stageProxyKeys(section: NonNullable<DataSections['proxyApiKeys']>, data: ImportedStoreData): BackupWrite {
+  const config = getProxyConfig()
+  const keys = getProxyApiKeys()
+  const def = section.defaultKey
+  if (def !== undefined) {
+    data.proxyConfig = {
+      ...config,
+      apiKey: def?.key.trim() ?? '',
+      defaultKeyName: def?.name ?? DEFAULT_PROXY_CONFIG.defaultKeyName,
+      defaultKeyCreditLimit: def?.creditLimit ?? DEFAULT_PROXY_CONFIG.defaultKeyCreditLimit
+    }
+  }
+  if (section.keys !== undefined) data.proxyApiKeys = section.keys
+
+  const before = keyUsage()
+  const bySecret = new Map(keys.map(({ id, key }) => [key, before[id]]))
+  if (config.apiKey.trim()) bySecret.set(config.apiKey.trim(), before[PROXY_DEFAULT_KEY_ID])
+  const next: typeof before = {}
+  function retain(id: string, key: string): void {
+    const usage = bySecret.get(key)
+    if (usage) next[id] = { ...usage, keyId: id }
+  }
+  retain(PROXY_DEFAULT_KEY_ID, (data.proxyConfig ?? config).apiKey.trim())
+  for (const { id, key } of section.keys ?? keys) retain(id, key)
+  return { commit: () => replaceKeyUsage(next), rollback: () => replaceKeyUsage(before) }
+}
+
 /**
- * 把文件里带了的分区写进本机，没带的分区保持现状。必须同步执行完、紧接着重启应用：
- * 各模块手里还有内存缓存与延迟落盘的定时器，给它们留出运行的机会，就会把旧数据写回去。
+ * 所有分区先校验，再同步提交。辅助库先写，主库在最后一次提交，失败则逆序恢复辅助库。
+ * 成功后立即重启，避免内存里的旧历史覆盖导入的数据。
  */
 export function applyBackup(file: DataFile): void {
   const s = file.sections
-
-  if (isObject(s.accounts) && Array.isArray(s.accounts.accounts)) {
+  validateSections(s)
+  // 未导入的历史也要保存最后一批待写记录，app.exit 不会调用 will-quit。
+  flushUsageHistory()
+  flushGatewayHistory()
+  const data: ImportedStoreData = {}
+  const writes: BackupWrite[] = []
+  if (s.accounts) {
     const current = getAccountData()
-    void setAccountData({
+    data.accountData = {
       ...current,
       ...s.accounts,
       version: current.version,
-      accounts: s.accounts.accounts,
-      groups: Array.isArray(s.accounts.groups) ? s.accounts.groups : []
-    })
+      activeAccountId: s.accounts.activeAccountId ?? null,
+      accounts: s.accounts.accounts.map((row) => ({
+        ...row,
+        email: row.email ?? '',
+        idp: row.idp ?? 'BuilderId',
+        status: row.status ?? 'unknown',
+        subscription: row.subscription ?? { type: 'Free' },
+        usage: row.usage ?? { current: 0, limit: 0, percentUsed: 0, lastUpdated: 0 }
+      })),
+      groups: s.accounts.groups ?? []
+    }
   }
-
-  if (isObject(s.apiKeys) && Array.isArray(s.apiKeys.keys)) {
-    // 网关开关、端口、IDE 端点原值是本机的，只换 Key 和分组；当前 Key 不在新列表里时 getKeyData 会自动置空
+  if (s.apiKeys) {
+    // 保留本机端口与 IDE 端点原值，当前 Key 不在新列表中时清空。
     const current = getKeyData()
-    setKeyData({
+    data.keyData = {
       ...current,
       keys: s.apiKeys.keys,
-      groups: Array.isArray(s.apiKeys.groups) ? s.apiKeys.groups : []
-    })
-  }
-
-  if (isObject(s.accountUsageHistory)) {
-    auxStore(USAGE_HISTORY_STORE).set('history', s.accountUsageHistory)
-  }
-
-  if (isObject(s.apiKeyUsageHistory)) {
-    const gateway = auxStore(GATEWAY_HISTORY_STORE)
-    gateway.set('totals', isObject(s.apiKeyUsageHistory.totals) ? s.apiKeyUsageHistory.totals : {})
-    gateway.set('points', isObject(s.apiKeyUsageHistory.points) ? s.apiKeyUsageHistory.points : {})
-  }
-
-  if (isObject(s.proxyApiKeys)) {
-    if (Array.isArray(s.proxyApiKeys.keys)) setProxyApiKeys(s.proxyApiKeys.keys)
-    const def = s.proxyApiKeys.defaultKey
-    if (isObject(def) && typeof def.key === 'string' && def.key.trim()) {
-      saveProxyConfig({
-        apiKey: def.key.trim(),
-        ...(typeof def.name === 'string' ? { defaultKeyName: def.name } : {}),
-        ...(typeof def.creditLimit === 'number' ? { defaultKeyCreditLimit: def.creditLimit } : {})
-      })
+      groups: s.apiKeys.groups ?? [],
+      activeKeyId: s.apiKeys.keys.some((entry) => entry.id === current.activeKeyId) ? current.activeKeyId : null
     }
+  }
+  if (s.accountUsageHistory) {
+    writes.push(stageHistory(USAGE_HISTORY_STORE, { history: s.accountUsageHistory }))
+  }
+  if (s.apiKeyUsageHistory) {
+    const { totals, points } = s.apiKeyUsageHistory
+    if (totals || points) writes.push(stageHistory(GATEWAY_HISTORY_STORE, {
+      ...(totals && { totals }), ...(points && { points })
+    }))
+  }
+  if (s.proxyApiKeys && (s.proxyApiKeys.defaultKey !== undefined || s.proxyApiKeys.keys !== undefined)) {
+    writes.push(stageProxyKeys(s.proxyApiKeys, data))
+  }
+
+  const committed: BackupWrite[] = []
+  try {
+    for (const write of writes) {
+      write.commit()
+      committed.push(write)
+    }
+    commitImportedData(data)
+  } catch (error) {
+    const failures: unknown[] = []
+    for (const write of committed.reverse()) {
+      try { write.rollback() } catch (failure) { failures.push(failure) }
+    }
+    if (failures.length) {
+      throw new AggregateError([error, ...failures], 'Import failed and some previous history could not be restored.')
+    }
+    throw error
   }
 }
 
