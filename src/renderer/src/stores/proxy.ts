@@ -84,11 +84,11 @@ export const useProxyStore = defineStore('proxy', () => {
     try {
       const res = await window.api.refreshProxyModels()
       if (!res.success || !res.data) {
-        if (!silent) message.error(res.error || '拉取模型失败')
+        if (!silent) message.error(res.error || 'Could not fetch models')
         return false
       }
       models.value = res.data
-      if (!silent) message.success(`已拉取 ${res.data.models.length} 个模型`)
+      if (!silent) message.success(`Fetched ${res.data.models.length} models`)
       return true
     } finally {
       modelsLoading.value = false
@@ -134,7 +134,7 @@ export const useProxyStore = defineStore('proxy', () => {
   async function save(patch: Partial<ProxyConfig>): Promise<boolean> {
     const res = await window.api.saveProxyConfig(toPlain(patch))
     if (!res.success || !res.data) {
-      message.error(res.error || '保存失败')
+      message.error(res.error || 'Save failed')
       return false
     }
     config.value = res.data.config
@@ -146,9 +146,9 @@ export const useProxyStore = defineStore('proxy', () => {
     busy.value = 'start'
     try {
       const res = await window.api.startProxy()
-      if (!res.success || !res.data) return void message.error(res.error || '启动失败')
+      if (!res.success || !res.data) return void message.error(res.error || 'Start failed')
       status.value = res.data
-      message.success(`本地反代已启动：${baseUrl.value}`)
+      message.success(`Local proxy started: ${baseUrl.value}`)
     } finally {
       busy.value = ''
     }
@@ -158,9 +158,9 @@ export const useProxyStore = defineStore('proxy', () => {
     busy.value = 'stop'
     try {
       const res = await window.api.stopProxy()
-      if (!res.success || !res.data) return void message.error(res.error || '停止失败')
+      if (!res.success || !res.data) return void message.error(res.error || 'Stop failed')
       status.value = res.data
-      message.success('本地反代已停止')
+      message.success('Local proxy stopped')
     } finally {
       busy.value = ''
     }
@@ -168,22 +168,22 @@ export const useProxyStore = defineStore('proxy', () => {
 
   async function clearLogs(): Promise<void> {
     const res = await window.api.clearProxyLogs()
-    if (!res.success) return void message.error(res.error || '清空失败')
+    if (!res.success) return void message.error(res.error || 'Clear failed')
     logs.value = []
   }
 
   async function resetStats(): Promise<void> {
     const res = await window.api.resetProxyStats()
-    if (!res.success || !res.data) return void message.error(res.error || '重置失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Reset failed')
     status.value = res.data
     usage.value = []
-    message.success('统计已清零')
+    message.success('Statistics reset')
   }
 
   /** 写入 / 还原两种动作各自的接口与失败兜底文案；busy 的前缀就是动作名 */
   const CLIENT_ACTIONS = {
-    apply: { run: (target: ProxyClientTarget) => window.api.applyProxyClient(target), fallback: '写入失败' },
-    restore: { run: (target: ProxyClientTarget) => window.api.restoreProxyClient(target), fallback: '还原失败' }
+    apply: { run: (target: ProxyClientTarget) => window.api.applyProxyClient(target), fallback: 'Apply failed' },
+    restore: { run: (target: ProxyClientTarget) => window.api.restoreProxyClient(target), fallback: 'Restore failed' }
   } as const
 
   /**

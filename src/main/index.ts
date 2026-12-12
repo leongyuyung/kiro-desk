@@ -1,3 +1,4 @@
+import './appProfile'
 import { app, dialog, ipcMain, nativeImage, screen, shell, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -35,6 +36,8 @@ import { initProxyServer, shutdownProxySync } from './proxyServer'
 import { applyThemeMode, windowBackground } from './appearance'
 import { initBackupScheduler, stopBackupScheduler } from './backupScheduler'
 import { warmKiroMachineId } from './kiroEndpoints'
+import { appIconPath, followSystemIcon } from './appIcons'
+import { startModelRetryMonitor, stopModelRetryMonitor } from './kiroModelRetry'
 
 /*
  * 按设置里的地区指定 Chromium 区域。
@@ -48,17 +51,7 @@ app.commandLine.appendSwitch('lang', normalizePortalLocale(getSettings().portalL
 let mainWindow: BrowserWindow | null = null
 /** 是否正在真正退出应用（区别于「关闭按钮最小化到托盘」） */
 let isQuitting = false
-
-/**
- * 应用图标：打包后 resources 被 asarUnpack 释放到 app.asar.unpacked，
- * 开发时直接读仓库里的源文件。mac 与 win 用两套不同留白的图。
- */
-function appIconPath(name: 'mac-icon' | 'windows-icon'): string {
-  const dir = app.isPackaged
-    ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'icons')
-    : join(__dirname, '../../resources/icons')
-  return join(dir, `${name}.png`)
-}
+let retryWritesFinished = false
 
 /**
  * 默认窗口尺寸。1600x1200 在 1080p 等较矮的屏幕上会超出工作区，
@@ -77,11 +70,12 @@ function createWindow(): void {
   mainWindow = new BrowserWindow({
     width,
     height,
+    title: 'Kiro Desk',
     minWidth: 940,
     minHeight: 620,
     show: false,
     // Windows / Linux 的窗口与任务栏图标；macOS 用的是 Dock 图标，不看这里
-    ...(process.platform === 'darwin' ? {} : { icon: appIconPath('windows-icon') }),
+    ...(process.platform === 'darwin' ? {} : { icon: appIconPath() }),
     autoHideMenuBar: true,
     // 先按主题风格设好 themeSource，「自动」时才能按系统当前明暗取底色
     backgroundColor: (applyThemeMode(getSettings().themeMode), windowBackground()),
@@ -96,6 +90,7 @@ function createWindow(): void {
     }
   })
 
+  followSystemIcon(mainWindow)
   mainWindow.on('ready-to-show', () => mainWindow?.show())
 
   // 渲染进程加载失败时留下线索：dev 模式下最常见的原因是 Vite dev server 已停止
@@ -137,12 +132,12 @@ function createWindow(): void {
     if (action === 'ask') {
       const choice = dialog.showMessageBoxSync(mainWindow!, {
         type: 'question',
-        buttons: ['最小化到托盘', '退出程序', '取消'],
+        buttons: ['Minimize to Tray', 'Quit Kiro Desk', 'Cancel'],
         defaultId: 0,
         cancelId: 2,
-        title: '关闭窗口',
-        message: '关闭窗口后要如何处理？',
-        detail: '可以在「设置 - 系统托盘」里固定这个行为，不再每次询问。'
+        title: 'Close Window',
+        message: 'Minimize to the tray or quit Kiro Desk?',
+        detail: 'Set a default under System tray in Settings.'
       })
       if (choice === 2) {
         event.preventDefault()
@@ -231,13 +226,14 @@ app.whenReady().then(() => {
   // 日志中心要最先启动，后面各模块的启动日志才不会漏
   initLogger((total) => sendToRenderer(mainWindow, 'log:appended', total))
   installConsoleBridge()
+  startModelRetryMonitor()
   // UA 里的机器码首次计算要跑 ioreg / REG，提前异步算好，免得第一个请求同步阻塞主线程
   warmKiroMachineId()
 
   // 开发态的 Dock 图标默认是 Electron 的，手动换成应用图标。
   // 打包后由 .app 里的 icns 提供，这里不覆盖，避免二次缩放变糊。
   if (process.platform === 'darwin' && !app.isPackaged) {
-    const dockIcon = nativeImage.createFromPath(appIconPath('mac-icon'))
+    const dockIcon = nativeImage.createFromPath(appIconPath())
     if (!dockIcon.isEmpty()) app.dock?.setIcon(dockIcon)
   }
   app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
@@ -296,8 +292,15 @@ app.on('window-all-closed', () => {
 })
 
 // 兜住所有退出入口（Cmd+Q、应用菜单退出、系统关机等），让 close 拦截失效
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
   isQuitting = true
+  if (!retryWritesFinished) {
+    event.preventDefault()
+    void stopModelRetryMonitor().finally(() => {
+      retryWritesFinished = true
+      app.quit()
+    })
+  }
 })
 
 /*

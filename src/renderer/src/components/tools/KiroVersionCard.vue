@@ -1,13 +1,9 @@
 <script setup lang="ts">
+import DeskToolGroup from '@/components/tools/DeskToolGroup.vue'
 import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import type { CascaderProps } from 'ant-design-vue'
-import {
-  ArrowRightOutlined,
-  ExclamationCircleFilled,
-  TagsOutlined,
-  UndoOutlined
-} from '@ant-design/icons-vue'
+import { ExclamationCircleFilled } from '@ant-design/icons-vue'
 import { useSettingsStore } from '@/stores/settings'
 import { scrollCascaderToActive } from '@/utils/cascaderScroll'
 import {
@@ -38,7 +34,7 @@ const cascaderOptions: CascaderProps['options'] = KIRO_VERSION_PAIRS.map((p) => 
     { value: HEADER_VALUE, label: `IDE ${p.ide}`, disabled: true },
     ...p.sdks.map((sdk, i) => ({
       value: sdk,
-      label: p.sdks.length > 1 && i === 0 ? `${sdk}（推荐）` : sdk
+      label: p.sdks.length > 1 && i === 0 ? `${sdk} (recommended)` : sdk
     }))
   ]
 }))
@@ -98,7 +94,7 @@ function onDropdownVisibleChange(open: boolean): void {
 function displayRender(): string {
   const pair = KIRO_VERSION_PAIRS.find((p) => p.ide === draftIde.value)
   const recommended = !!pair && pair.sdks.length > 1 && pair.sdks[0] === draftSdk.value
-  return `${draftIde.value} / ${draftSdk.value}${recommended ? '（推荐）' : ''}`
+  return `${draftIde.value} / ${draftSdk.value}${recommended ? ' (recommended)' : ''}`
 }
 
 function startEdit(): void {
@@ -119,13 +115,13 @@ const saving = ref(false)
 /** 确认框里逐项列出有变化的部分 */
 const changes = computed(() =>
   [
-    { key: 'ide', label: 'Kiro IDE 版本', from: ideVersion.value, to: draftIde.value },
-    { key: 'sdk', label: 'AWS SDK 版本', from: sdkVersion.value, to: draftSdk.value }
+    { key: 'ide', label: 'Kiro IDE version', from: ideVersion.value, to: draftIde.value },
+    { key: 'sdk', label: 'AWS SDK version', from: sdkVersion.value, to: draftSdk.value }
   ].filter((c) => c.from !== c.to)
 )
 
 function requestSave(): void {
-  if (!draftComplete.value) return void message.warning('请选择到 AWS SDK 版本')
+  if (!draftComplete.value) return void message.warning('Select an AWS SDK version')
   if (!dirty.value) {
     editing.value = false
     return
@@ -142,7 +138,7 @@ async function confirmSave(): Promise<void> {
     await settingsStore.update({ kiroIdeVersion: ide, awsSdkVersion: sdk })
     editing.value = false
     confirmOpen.value = false
-    message.success(`已更换为 KiroIDE ${ide} / aws-sdk-js ${sdk}，后续请求立即生效`)
+    message.success(`Changed to KiroIDE ${ide} / aws-sdk-js ${sdk}; applies to new requests immediately`)
   } finally {
     saving.value = false
   }
@@ -150,7 +146,7 @@ async function confirmSave(): Promise<void> {
 
 /** 拼出某组版本对应的 UA，供卡片与确认框展示 */
 function uaOf(ide: string, sdk: string): string {
-  return `aws-sdk-js/${sdk} KiroIDE-${ide}-<机器码>`
+  return `aws-sdk-js/${sdk} KiroIDE-${ide}-<machine-id>`
 }
 
 const preview = computed(() => uaOf(ideVersion.value, sdkVersion.value))
@@ -171,8 +167,8 @@ const isDefault = computed(
 )
 const resetChanges = computed(() =>
   [
-    { key: 'ide', label: 'Kiro IDE 版本', from: ideVersion.value, to: DEFAULT_KIRO_IDE_VERSION },
-    { key: 'sdk', label: 'AWS SDK 版本', from: sdkVersion.value, to: DEFAULT_AWS_SDK_VERSION }
+    { key: 'ide', label: 'Kiro IDE version', from: ideVersion.value, to: DEFAULT_KIRO_IDE_VERSION },
+    { key: 'sdk', label: 'AWS SDK version', from: sdkVersion.value, to: DEFAULT_AWS_SDK_VERSION }
   ].filter((c) => c.from !== c.to)
 )
 /** 默认组合是否在对照表里（不在时文案里如实说明，选择框按原值显示） */
@@ -189,7 +185,7 @@ async function confirmReset(): Promise<void> {
     editing.value = false
     draft.value = [DEFAULT_KIRO_IDE_VERSION, DEFAULT_AWS_SDK_VERSION]
     resetOpen.value = false
-    message.success('已恢复默认版本号，后续请求立即生效')
+    message.success('Default versions restored; applies to new requests immediately')
   } finally {
     resetting.value = false
   }
@@ -197,36 +193,19 @@ async function confirmReset(): Promise<void> {
 </script>
 
 <template>
-  <a-card class="tool-card" :bordered="false">
-    <div class="kal-tool-row">
-      <div class="kal-tool-main">
-        <div class="kal-tool-title">
-          <TagsOutlined />
-          <strong>Kiro UA 请求头版本号</strong>
-        </div>
-        <div class="kal-tool-desc">
-          自定义对外请求 UA 里上报的 Kiro IDE 版本与 AWS SDK 版本，反代、测活、用量、令牌刷新与网关共用。
-        </div>
-        <div class="kal-tool-hint">
-          先选 IDE 版本，再选该版本官方安装包里实际打包的
-          <span class="mono">@aws/codewhisperer-streaming-client</span> 版本，保证两者始终成对，
-          不会拼出官方从未发布过的组合。服务端会按 UA 版本号做准入，过旧的版本对 Builder ID / IdC 账号会返回 403。
-        </div>
-      </div>
-      <a-button
+  <DeskToolGroup title="User-agent versions">
+    <template #description>Set the Kiro IDE and AWS SDK versions sent by the proxy, gateway, and account checks.</template>
+    <template #actions>      <a-button
         size="small"
         :disabled="isDefault"
-        :title="isDefault ? '当前已是默认版本号' : undefined"
+        :title="isDefault ? 'Already using the default versions' : undefined"
         @click="resetOpen = true"
       >
-        <template #icon><UndoOutlined /></template>
-        恢复默认
-      </a-button>
-    </div>
-
-    <div class="version-form">
-      <span class="version-label">IDE / AWS SDK</span>
-      <a-input-group compact class="version-group">
+        Restore defaults
+      </a-button></template>
+    <div class="setting-line">
+      <span class="setting-name">IDE and AWS SDK</span>
+      <div class="version-controls">      <a-input-group compact class="version-group">
         <a-cascader
           :value="cascaderValue"
           :options="cascaderOptions"
@@ -238,35 +217,37 @@ async function confirmReset(): Promise<void> {
           popup-class-name="kiro-version-cascader-dropdown"
           @change="onCascaderChange"
           @dropdown-visible-change="onDropdownVisibleChange"
-          placeholder="选择 IDE 版本 / AWS SDK 版本"
+          placeholder="Select IDE / AWS SDK versions"
           style="width: 260px"
         />
-        <a-button v-if="!editing" aria-label="修改Kiro UA 请求头版本号" @click="startEdit">修改</a-button>
+        <a-button v-if="!editing" aria-label="Edit Kiro user-agent versions" @click="startEdit">Edit</a-button>
         <template v-else>
           <a-button
             type="primary"
-            aria-label="保存Kiro UA 请求头版本号"
+            aria-label="Save Kiro user-agent versions"
             :loading="saving"
             :disabled="!dirty || !draftComplete"
             @click="requestSave"
           >
-            确定
+            Confirm
           </a-button>
-          <a-button aria-label="取消修改Kiro UA 请求头版本号" :disabled="saving" @click="cancelEdit">
-            取消
+          <a-button aria-label="Cancel editing Kiro user-agent versions" :disabled="saving" @click="cancelEdit">
+            Cancel
           </a-button>
         </template>
       </a-input-group>
+        <p class="setting-note">Choose the SDK bundled with the IDE. Outdated versions may return 403 for Builder ID and IdC accounts.</p>
+      </div>
     </div>
-    <div class="preview muted">
-      当前生效：<span class="mono">{{ preview }}</span>
+    <div class="setting-line">
+      <span class="setting-name">Current user agent</span>
+      <code class="ua-current">{{ preview }}</code>
     </div>
-
     <a-modal v-model:open="confirmOpen" :width="560" centered :mask-closable="false" :closable="!saving">
       <template #title>
         <span class="modal-title">
           <ExclamationCircleFilled style="color: #faad14" />
-          确认更换Kiro UA 请求头版本号
+          Confirm user-agent version change
         </span>
       </template>
 
@@ -274,41 +255,41 @@ async function confirmReset(): Promise<void> {
         <div v-for="c in changes" :key="c.key" class="change-box">
           <span class="change-label">{{ c.label }}</span>
           <span class="mono change-from">{{ c.from }}</span>
-          <ArrowRightOutlined class="change-arrow" />
+          <span class="change-arrow">to</span>
           <span class="mono change-to">{{ c.to }}</span>
-          <a-tag v-if="c.key === 'ide' && isDowngrade" color="orange">降级</a-tag>
-          <a-tag v-if="c.key === 'sdk' && notRecommended" color="default">非推荐</a-tag>
+          <span v-if="c.key === 'ide' && isDowngrade" class="quiet-state">Downgrade</span>
+          <span v-if="c.key === 'sdk' && notRecommended" class="quiet-state">Not recommended</span>
         </div>
       </div>
       <div class="ua-line muted">
-        更换后 UA：<span class="mono">{{ uaOf(draftIde, draftSdk) }}</span>
+        New user agent: <span class="mono">{{ uaOf(draftIde, draftSdk) }}</span>
       </div>
 
       <a-alert
         type="warning"
         style="margin: 14px 0"
-        message="修改Kiro UA 请求头版本号可能导致账号请求失败"
-        description="该值会写入反代、账号测活、模型列表、用量查询、令牌刷新与 API Key 网关的全部请求头，保存后立即对后续请求生效。"
+        message="Changing user-agent versions may cause requests to fail"
+        description="The versions apply immediately to subsequent proxy, account, model, usage, refresh, and gateway requests."
       />
 
       <ul class="modal-points">
-        <li>服务端按 UA 版本号做准入：版本过旧时 Builder ID / IdC 账号会被拒绝，返回 403 "User is not authorized to make this call."。</li>
-        <li v-if="isDowngrade" class="warn">本次是降级操作，触发上述 403 的可能性更高。</li>
+        <li>Outdated versions may cause a 403 authorization error for Builder ID / IdC accounts.</li>
+        <li v-if="isDowngrade" class="warn">This downgrade increases the chance of a 403 error.</li>
         <li v-if="notRecommended" class="warn">
-          该 IDE 版本同时打包了多份 SDK，你选的不是推荐的最高版本。
+          This IDE version bundles multiple SDK versions; the selected one is not the recommended latest.
         </li>
         <li>
-          若出现异常，可随时点「恢复默认」回到
-          <span class="mono">{{ DEFAULT_KIRO_IDE_VERSION }} / {{ DEFAULT_AWS_SDK_VERSION }}</span>。
+          If problems occur, select Restore defaults to return to
+          <span class="mono">{{ DEFAULT_KIRO_IDE_VERSION }} / {{ DEFAULT_AWS_SDK_VERSION }}</span>.
         </li>
       </ul>
 
-      <a-checkbox v-model:checked="acknowledged" class="ack">我已了解上述风险，确认更换</a-checkbox>
+      <a-checkbox v-model:checked="acknowledged" class="ack">I understand the risks and want to continue</a-checkbox>
 
       <template #footer>
-        <a-button :disabled="saving" @click="confirmOpen = false">取消</a-button>
+        <a-button :disabled="saving" @click="confirmOpen = false">Cancel</a-button>
         <a-button type="primary" danger :disabled="!acknowledged" :loading="saving" @click="confirmSave">
-          确认更换
+          Confirm change
         </a-button>
       </template>
     </a-modal>
@@ -317,7 +298,7 @@ async function confirmReset(): Promise<void> {
       <template #title>
         <span class="modal-title">
           <ExclamationCircleFilled style="color: #faad14" />
-          确认恢复默认版本号
+          Confirm restoring defaults
         </span>
       </template>
 
@@ -325,61 +306,41 @@ async function confirmReset(): Promise<void> {
         <div v-for="c in resetChanges" :key="c.key" class="change-box">
           <span class="change-label">{{ c.label }}</span>
           <span class="mono change-from">{{ c.from }}</span>
-          <ArrowRightOutlined class="change-arrow" />
+          <span class="change-arrow">to</span>
           <span class="mono change-to">{{ c.to }}</span>
         </div>
       </div>
       <div class="ua-line muted">
-        恢复后 UA：<span class="mono">{{ uaOf(DEFAULT_KIRO_IDE_VERSION, DEFAULT_AWS_SDK_VERSION) }}</span>
+        Restored user agent: <span class="mono">{{ uaOf(DEFAULT_KIRO_IDE_VERSION, DEFAULT_AWS_SDK_VERSION) }}</span>
       </div>
 
       <ul class="modal-points" style="margin-top: 14px">
         <li>
-          默认组合 {{ DEFAULT_KIRO_IDE_VERSION }} / {{ DEFAULT_AWS_SDK_VERSION }} 是官方安装包里实际打包的搭配{{
-            defaultIsListed ? '' : `（不在下拉对照表的 ${KIRO_VERSION_PAIRS.length} 个版本里，恢复后选择框按原值显示）`
+          The default {{ DEFAULT_KIRO_IDE_VERSION }} / {{ DEFAULT_AWS_SDK_VERSION }} pair is bundled in the official installer{{
+            defaultIsListed ? '' : ` (not in the ${KIRO_VERSION_PAIRS.length} listed pairs; the current values remain visible)`
           }}。
         </li>
-        <li>保存后立即作用于反代、测活、用量、令牌刷新与网关的后续请求。</li>
-        <li>若有正在编辑但未保存的修改，会一并丢弃。</li>
+        <li>Changes apply immediately to subsequent requests.</li>
+        <li>Unsaved edits will be discarded.</li>
       </ul>
 
       <template #footer>
-        <a-button :disabled="resetting" @click="resetOpen = false">取消</a-button>
-        <a-button type="primary" :loading="resetting" @click="confirmReset">确认恢复</a-button>
+        <a-button :disabled="resetting" @click="resetOpen = false">Cancel</a-button>
+        <a-button type="primary" :loading="resetting" @click="confirmReset">Restore defaults</a-button>
       </template>
     </a-modal>
-  </a-card>
+  </DeskToolGroup>
 </template>
 
 <style scoped>
-.tool-card { border: 1px solid var(--kal-border); box-shadow: none; }
-.version-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--kal-border);
-  font-size: 13px;
-}
-.version-label { font-weight: 600; }
-/* 选择框与按钮贴合成一组，宽度按内容收缩 */
-.version-group { display: inline-flex !important; width: auto !important; }
-.preview { margin-top: 10px; font-size: 12px; }
+.version-controls { min-width: 0; }
+.version-group { display: inline-flex !important; flex-wrap: wrap; width: auto !important; max-width: 100%; }
+.version-group :deep(.ant-select) { max-width: 100%; }
+.ua-current { overflow-wrap: anywhere; }
+.change-box { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--desk-line); }
 
 .modal-title { display: inline-flex; align-items: center; gap: 8px; }
 .change-list { display: flex; flex-direction: column; gap: 8px; }
-.change-box {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--kal-border);
-  border-radius: 8px;
-  background: var(--kal-block-bg);
-}
 .change-label { font-weight: 600; }
 .change-from { color: var(--kal-muted); text-decoration: line-through; font-size: 15px; }
 .change-arrow { color: var(--kal-muted); }
@@ -390,8 +351,8 @@ async function confirmReset(): Promise<void> {
 .ack { font-size: 13px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 .muted { color: var(--kal-muted); }
-</style>
 
+</style>
 <!--
   浮层 teleport 到 body，scoped 样式够不着，靠 popupClassName 限定作用范围。
   antd 默认每列高 180px，几十个 IDE 版本一屏只能看到 5 行，这里加高、加宽，更好点选。

@@ -27,7 +27,7 @@ const props = withDefaults(
     disabled?: boolean
     placeholder?: string
   }>(),
-  { disabled: false, placeholder: '选择模型' }
+  { disabled: false, placeholder: 'Select model' }
 )
 
 const emit = defineEmits<{ change: [path: string[]] }>()
@@ -57,7 +57,7 @@ const options = computed<Option[]>(() =>
         { value: HEADER_VALUE, label: model.name || model.id, title: '', disabled: true },
         ...model.effort.options.map((level) => ({
           value: level,
-          label: level === model.effort?.default ? `${level}（默认）` : level,
+          label: level === model.effort?.default ? `${level} (default)` : level,
           title: ''
         }))
       ]

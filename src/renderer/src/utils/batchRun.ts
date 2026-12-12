@@ -4,7 +4,7 @@
  *  - 一行失败只记在它自己身上，不影响后续
  *  - 正在执行的那一行滚进视野，并多露出两行后续项
  *  - 中止要等手上那一个请求回来才停下，期间提示「正在中止」；关弹窗时静默停下
- * 串行而非并发：批量并发请求上游容易被判为异常活动。
+ * 串行而非并发：批量并发请求上游容易被判为Error活动。
  */
 import { computed, nextTick, ref, type Ref } from 'vue'
 import { message } from 'ant-design-vue'
@@ -74,13 +74,13 @@ export function useBatchRun<R extends BatchRow>(options: {
       }
     }
     running.value = false
-    if (aborted.value && !silent) message.success({ content: '已中止', key: messageKey, duration: 2 })
+    if (aborted.value && !silent) message.success({ content: 'Stopped', key: messageKey, duration: 2 })
   }
 
   function abort(): void {
     if (aborted.value || !running.value) return
     aborted.value = true
-    message.loading({ content: '正在中止，等待当前账号的请求返回…', key: messageKey, duration: 0 })
+    message.loading({ content: 'Stopping after the current request…', key: messageKey, duration: 0 })
   }
 
   /** 关弹窗时调用：还在跑就静默停下 */

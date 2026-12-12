@@ -39,14 +39,14 @@ const ungroupedCount = computed(() => counts.value[UNGROUPED] ?? 0)
 <template>
   <div class="group-panel">
     <div class="panel-head">
-      <span class="panel-title">分组</span>
+      <span class="panel-title">Groups</span>
       <a-button type="link" size="small" @click="emit('manage')">
         <template #icon><SettingOutlined /></template>
-        管理
+        Manage
       </a-button>
     </div>
 
-    <div v-if="groups.length" class="panel-hint muted">点击分组按其筛选，可多选</div>
+    <div v-if="groups.length" class="panel-hint muted">Select one or more groups to filter</div>
 
     <GroupGrid
       v-if="groups.length"
@@ -57,7 +57,7 @@ const ungroupedCount = computed(() => counts.value[UNGROUPED] ?? 0)
       multiple
       @select="(id) => emit('toggle', id)"
     />
-    <GroupEmpty v-else text="还没有分组，点右上角「管理」新建" />
+    <GroupEmpty v-else text="No groups yet. Select Manage to create one." />
 
     <!-- 未分组单独一行：它不是真实分组，但要能参与筛选 -->
     <button
@@ -65,13 +65,13 @@ const ungroupedCount = computed(() => counts.value[UNGROUPED] ?? 0)
       :class="{ on: props.selected.includes(UNGROUPED) }"
       @click="emit('toggle', UNGROUPED)"
     >
-      未分组<span class="muted">（{{ ungroupedCount }}）</span>
+      Ungrouped<span class="muted">({{ ungroupedCount }})</span>
     </button>
 
     <div class="panel-footer">
-      <span class="muted">命中 {{ props.matched }} 个{{ props.entity }}</span>
+      <span class="muted">{{ props.matched }} matching {{ props.entity }}</span>
       <a-button type="link" size="small" :disabled="!props.selected.length" @click="emit('clear')">
-        清除分组筛选
+        Clear group filter
       </a-button>
     </div>
   </div>

@@ -11,15 +11,16 @@ import { message } from 'ant-design-vue'
 import { DownloadOutlined, ProfileOutlined } from '@ant-design/icons-vue'
 import { kindSteps, useRefreshLogStore, type RefreshSteps } from '@/stores/refreshLog'
 import { usePrivacy } from '@/composables/usePrivacy'
-import { formatDateTime } from '@/utils/format'
 import { displayEmail, displayKey } from '@/utils/display'
 import { exportStamp } from '@/utils/transfer'
 import {
-  REFRESH_KIND_TEXT,
+
   REFRESH_STATUS_META,
   REFRESH_TABLE_BODY_STYLE
 } from '@/components/accounts/refreshTaskMeta'
 import type { RefreshStepResult, RefreshTaskItem, XlsxSheet } from '@shared/types'
+
+const KIND_TEXT = { key: 'Credentials', usage: 'Usage', both: 'Credentials and usage', apikey: 'API key usage' } as const
 
 const logStore = useRefreshLogStore()
 const { maskAccount, maskKey } = usePrivacy()
@@ -76,21 +77,21 @@ const filteredRows = computed(() => {
 })
 
 const columns = computed(() => [
-  { title: '时间', key: 'at', width: 170 },
+  { title: 'Time', key: 'at', width: 170 },
   {
-    title: detail.value?.kind === 'apikey' ? '邮箱 / API Key' : '邮箱',
+    title: detail.value?.kind === 'apikey' ? 'Email / API key' : 'Email',
     key: 'email',
     width: 260,
     ellipsis: true
   },
-  ...(steps.value.key ? [{ title: '密钥刷新', key: 'keyStep' }] : []),
-  ...(steps.value.usage ? [{ title: '用量积分刷新', key: 'usageStep' }] : [])
+  ...(steps.value.key ? [{ title: 'Credentials', key: 'keyStep' }] : []),
+  ...(steps.value.usage ? [{ title: 'Usage', key: 'usageStep' }] : [])
 ])
 
 const title = computed(() => {
   const log = detail.value
   if (!log) return ''
-  return `${REFRESH_KIND_TEXT[log.kind]} · ${log.trigger === 'auto' ? '自动' : '手动'} · ${formatDateTime(log.startedAt)}`
+  return `${KIND_TEXT[log.kind]} · ${log.trigger === 'auto' ? 'Automatic' : 'Manual'} · ${new Date(log.startedAt).toLocaleString('en-US')}`
 })
 
 /**
@@ -112,7 +113,7 @@ const exporting = ref(false)
 
 function stepText(step?: RefreshStepResult): string {
   if (!step) return '-'
-  return step.ok ? '成功' : '失败'
+  return step.ok ? 'Success' : 'Failed'
 }
 
 /** 导出当前筛选结果；邮箱按原文导出，不受隐私打码影响 */
@@ -120,20 +121,20 @@ async function exportRows(): Promise<void> {
   const log = detail.value
   if (!log || !filteredRows.value.length || exporting.value) return
   const sheet: XlsxSheet = {
-    name: '刷新结果',
+    name: 'Refresh results',
     columns: [
-      { title: '时间', width: 21, format: 'datetime' },
-      { title: '邮箱', width: 36 },
+      { title: 'Time', width: 21, format: 'datetime' },
+      { title: 'Email', width: 36 },
       ...(steps.value.key
         ? [
-            { title: '密钥刷新', width: 10 },
-            { title: '密钥刷新失败原因', width: 60 }
+            { title: 'Credentials', width: 10 },
+            { title: 'Credential error', width: 60 }
           ]
         : []),
       ...(steps.value.usage
         ? [
-            { title: '用量积分刷新', width: 12 },
-            { title: '用量积分刷新失败原因', width: 60 }
+            { title: 'Usage', width: 12 },
+            { title: 'Usage error', width: 60 }
           ]
         : [])
     ],
@@ -150,8 +151,8 @@ async function exportRows(): Promise<void> {
       sheet,
       `kiro-refresh-${log.kind}-${exportStamp(new Date(log.startedAt))}.xlsx`
     )
-    if (!res.success) return void message.error(res.error || '导出失败')
-    if (res.data?.saved) message.success(`已导出 ${sheet.rows.length} 条结果`)
+    if (!res.success) return void message.error(res.error || 'Export failed')
+    if (res.data?.saved) message.success(`Exported ${sheet.rows.length} results`)
   } finally {
     exporting.value = false
   }
@@ -172,7 +173,7 @@ async function exportRows(): Promise<void> {
     <template #title>
       <span class="title">
         <ProfileOutlined />
-        刷新结果
+        Refresh results
         <span class="muted subtitle">{{ title }}</span>
       </span>
     </template>
@@ -182,22 +183,22 @@ async function exportRows(): Promise<void> {
         <a-space wrap>
           <a-input-search
             v-model:value="search"
-            placeholder="搜索邮箱"
+            placeholder="Search email"
             allow-clear
             size="middle"
             style="width: 240px"
           />
           <a-radio-group v-model:value="resultFilter" size="middle" button-style="solid">
-            <a-radio-button value="all">全部 {{ rows.length }}</a-radio-button>
-            <a-radio-button value="ok">成功 {{ okCount }}</a-radio-button>
-            <a-radio-button value="fail">失败 {{ rows.length - okCount }}</a-radio-button>
+            <a-radio-button value="all">All {{ rows.length }}</a-radio-button>
+            <a-radio-button value="ok">Success {{ okCount }}</a-radio-button>
+            <a-radio-button value="fail">Failed {{ rows.length - okCount }}</a-radio-button>
           </a-radio-group>
           <a-tag :color="REFRESH_STATUS_META[detail.status].color" :bordered="false">
-            {{ REFRESH_STATUS_META[detail.status].text }}
+            {{ ({ running: 'Running', done: 'Completed', aborted: 'Stopped' } as const)[detail.status] }}
           </a-tag>
-          <span class="muted">计划 {{ detail.total }} 个</span>
+          <span class="muted">{{ detail.total }} planned</span>
         </a-space>
-        <a-tooltip title="导出当前筛选结果为 Excel">
+        <a-tooltip title="Export filtered results to Excel">
           <a-button
             size="middle"
             :loading="exporting"
@@ -205,7 +206,7 @@ async function exportRows(): Promise<void> {
             @click="exportRows"
           >
             <template #icon><DownloadOutlined /></template>
-            导出
+            Export
           </a-button>
         </a-tooltip>
       </div>
@@ -220,13 +221,13 @@ async function exportRows(): Promise<void> {
           :scroll="{ x: 900, y: '100%' }"
         >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'at'">{{ formatDateTime(record.at) }}</template>
+            <template v-if="column.key === 'at'">{{ new Date(record.at).toLocaleString('en-US') }}</template>
             <template v-else-if="column.key === 'email'">
               {{ displayLabel(record.email) }}
             </template>
             <template v-else-if="column.key === 'keyStep' || column.key === 'usageStep'">
               <span v-if="!stepOf(record as Row, column.key)" class="muted">-</span>
-              <span v-else-if="stepOf(record as Row, column.key)!.ok" class="ok">成功</span>
+              <span v-else-if="stepOf(record as Row, column.key)!.ok" class="ok">Success</span>
               <!-- 报错可能是整页 HTML：最多显示两行，点击用 tooltip 看完整内容 -->
               <a-tooltip
                 v-else
@@ -236,10 +237,10 @@ async function exportRows(): Promise<void> {
                 :overlay-inner-style="ERROR_TOOLTIP_STYLE"
               >
                 <template #title>
-                  <div class="error-full">{{ stepOf(record as Row, column.key)!.error || '失败' }}</div>
+                  <div class="error-full">{{ stepOf(record as Row, column.key)!.error || 'Failed' }}</div>
                 </template>
                 <!-- 插值与标签写在同一行：pre-wrap 下换行缩进会被当成内容显示出来 -->
-                <span class="fail error-text clamp-2" title="点击查看完整内容">{{ stepOf(record as Row, column.key)!.error || '失败' }}</span>
+                <span class="fail error-text clamp-2" title="Click to view full details">{{ stepOf(record as Row, column.key)!.error || 'Failed' }}</span>
               </a-tooltip>
             </template>
           </template>

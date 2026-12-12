@@ -40,8 +40,8 @@ async function submit(): Promise<void> {
     if (error) return void message.error(error)
     const added = store.data.keys.find((entry) => entry.key === rawKey)
     const verifyError = added ? await store.sync(added.id) : null
-    if (verifyError) message.warning(`Key 已保存，但远端校验失败：${verifyError}`)
-    else message.success('API Key 已添加并校验通过')
+    if (verifyError) message.warning(`API key saved. Verification failed: ${verifyError}`)
+    else message.success('API key added and verified')
     emit('added')
     emit('close')
   } finally {
@@ -53,7 +53,7 @@ async function submit(): Promise<void> {
 <template>
   <a-modal
     :open="true"
-    title="添加 Kiro API Key"
+    title="Add Kiro API key"
     centered
     :z-index="props.zIndex"
     :confirm-loading="adding"
@@ -64,12 +64,12 @@ async function submit(): Promise<void> {
       <a-form-item label="API Key" required>
         <a-input v-model:value="key" class="key-input" placeholder="ksk_..." allow-clear />
       </a-form-item>
-      <a-form-item label="区域" required>
+      <a-form-item label="Region" required>
         <RegionSelect v-model:value="region" />
-        <div class="field-hint muted">不同 Key 可能属于不同区域，选错会导致额度查询与请求失败</div>
+        <div class="field-hint muted">Choose the region for this API key. Credit checks and requests depend on it.</div>
       </a-form-item>
-      <a-form-item label="备注">
-        <a-input v-model:value="note" placeholder="例如：主力 Key" @press-enter="submit" />
+      <a-form-item label="Note">
+        <a-input v-model:value="note" placeholder="Example: Personal key" @press-enter="submit" />
       </a-form-item>
     </a-form>
   </a-modal>

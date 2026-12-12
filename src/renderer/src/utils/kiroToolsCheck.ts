@@ -6,7 +6,7 @@ const DOWNLOADS_URL = 'https://kiro.dev/downloads/'
 const CREW_DOCS_URL = 'https://kiro.dev/docs/crew/installation/'
 
 export interface InstallGuide {
-  /** 在哪个终端里跑 */
+  /** 在哪个Terminal里跑 */
   shell: string
   command?: string
   /** 补充说明；没有一行命令时（Windows 上的 Crew 桌面版）就是唯一的说明 */
@@ -24,19 +24,19 @@ export function kiroCliGuide(platform: string): InstallGuide {
     return {
       shell: 'PowerShell',
       command: 'irm https://cli.kiro.dev/install.ps1 | iex',
-      note: '官网首页的 curl … | bash 是 macOS / Linux 用的，Windows 请用上面这条。',
+      note: 'The shell command on the website is for macOS and Linux. Use the Windows command above.',
       url: DOWNLOADS_URL
     }
   }
-  return { shell: '终端', command: 'curl -fsSL https://cli.kiro.dev/install | bash', url: DOWNLOADS_URL }
+  return { shell: 'Terminal', command: 'curl -fsSL https://cli.kiro.dev/install | bash', url: DOWNLOADS_URL }
 }
 
 /** Kiro Crew 安装方法，出自 KiroCrew 安装文档 */
 export function crewGuide(platform: string): InstallGuide {
   if (platform === 'win32') {
-    return { shell: '', note: '在官网下载页下载 Kiro Crew 的 Windows 安装器并安装。', url: DOWNLOADS_URL }
+    return { shell: '', note: 'Download and run the Kiro Crew Windows installer from the official downloads page.', url: DOWNLOADS_URL }
   }
-  return { shell: '终端', command: 'curl -fsSL https://download.crew.kiro.dev/cli.sh | sh', url: CREW_DOCS_URL }
+  return { shell: 'Terminal', command: 'curl -fsSL https://download.crew.kiro.dev/cli.sh | sh', url: CREW_DOCS_URL }
 }
 
 /** 登录结束后在弹窗里展示的结果，排版与切号结果弹窗（SwitchResultModal）一致 */
@@ -71,6 +71,6 @@ export function toolsReady(info: KiroToolsInstallInfo): boolean {
 /** 调主进程检测；失败时抛出错误原文，由弹窗显示失败态 */
 export async function detectKiroTools(fresh: boolean): Promise<KiroToolsInstallInfo> {
   const res = await window.api.getKiroToolsInstall(fresh)
-  if (!res.success || !res.data) throw new Error(res.error || '检测 kiro-cli 安装情况失败')
+  if (!res.success || !res.data) throw new Error(res.error || 'Could not detect the kiro-cli installation')
   return res.data
 }

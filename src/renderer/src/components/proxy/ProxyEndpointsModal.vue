@@ -45,14 +45,14 @@ interface Endpoint {
   sample?: () => Record<string, unknown>
 }
 
-const chatMessages = [{ role: 'user', content: '用一句话介绍你自己' }]
+const chatMessages = [{ role: 'user', content: 'Introduce yourself in one sentence.' }]
 
 const ENDPOINTS: Endpoint[] = [
   {
     id: 'openai',
     method: 'POST',
     path: '/v1/chat/completions',
-    desc: 'OpenAI 兼容',
+    desc: 'OpenAI compatible',
     group: 'api',
     auth: 'bearer',
     requestPath: () => '/v1/chat/completions',
@@ -66,13 +66,13 @@ const ENDPOINTS: Endpoint[] = [
     group: 'api',
     auth: 'bearer',
     requestPath: () => '/v1/responses',
-    sample: () => ({ model: props.model, input: '用一句话介绍你自己', stream: false })
+    sample: () => ({ model: props.model, input: 'Introduce yourself in one sentence.', stream: false })
   },
   {
     id: 'messages',
     method: 'POST',
     path: '/v1/messages',
-    desc: 'Claude 兼容',
+    desc: 'Claude compatible',
     group: 'api',
     auth: 'anthropic',
     requestPath: () => '/v1/messages',
@@ -92,7 +92,7 @@ const ENDPOINTS: Endpoint[] = [
     id: 'count',
     method: 'POST',
     path: '/v1/messages/count_tokens',
-    desc: 'Token 计数',
+    desc: 'Token count',
     group: 'api',
     auth: 'anthropic',
     requestPath: () => '/v1/messages/count_tokens',
@@ -102,7 +102,7 @@ const ENDPOINTS: Endpoint[] = [
     id: 'models',
     method: 'GET',
     path: '/v1/models',
-    desc: '模型列表',
+    desc: 'Models',
     group: 'api',
     auth: 'bearer',
     requestPath: () => '/v1/models'
@@ -204,7 +204,7 @@ function curlOf(endpoint: Endpoint, body?: string): string {
 
 function copyCurl(endpoint: Endpoint): void {
   const body = selected.value?.id === endpoint.id ? requestBody.value : undefined
-  copyText(curlOf(endpoint, body), 'curl 命令已复制')
+  copyText(curlOf(endpoint, body), 'curl command copied')
 }
 
 // ============ 模拟请求 ============
@@ -236,13 +236,13 @@ async function send(endpoint?: Endpoint): Promise<void> {
   if (endpoint) select(endpoint)
   const target = selected.value
   if (!target) return
-  if (!props.running) return void message.warning('本地反代还没启动，先打开上面的开关')
+  if (!props.running) return void message.warning('Start the local proxy first')
 
   if (target.method === 'POST') {
     try {
       JSON.parse(requestBody.value || '{}')
     } catch {
-      return void message.error('请求体不是合法的 JSON')
+      return void message.error('Request body is not valid JSON')
     }
   }
 
@@ -255,7 +255,7 @@ async function send(endpoint?: Endpoint): Promise<void> {
       path: target.requestPath(),
       body: target.method === 'POST' ? requestBody.value || '{}' : undefined
     })
-    if (!res.success || !res.data) sendError.value = res.error || '请求失败'
+    if (!res.success || !res.data) sendError.value = res.error || 'Request failed'
     else response.value = res.data
   } finally {
     sending.value = false
@@ -289,7 +289,7 @@ const statusColor = computed(() => {
     @cancel="emit('close')"
   >
     <template #title>
-      <span class="title"><ApiOutlined />API 端点</span>
+      <span class="title"><ApiOutlined />API endpoints</span>
     </template>
 
     <div class="body">
@@ -313,12 +313,12 @@ const statusColor = computed(() => {
               <span class="muted desc">{{ endpoint.desc }}</span>
             </span>
             <span class="row-actions" @click.stop>
-              <a-tooltip title="复制 curl">
+              <a-tooltip title="Copy curl">
                 <a-button type="text" size="small" @click="copyCurl(endpoint)">
                   <template #icon><CopyOutlined /></template>
                 </a-button>
               </a-tooltip>
-              <a-tooltip title="模拟请求">
+              <a-tooltip title="Send test request">
                 <a-button type="text" size="small" :disabled="sending" @click="send(endpoint)">
                   <template #icon>
                     <LoadingOutlined v-if="sending && selected?.id === endpoint.id" />
@@ -335,7 +335,7 @@ const statusColor = computed(() => {
       <div class="panel">
         <div v-if="!selected" class="placeholder muted">
           <ApiOutlined />
-          点左侧任意端点查看请求，点 <PlayCircleOutlined /> 直接发一次
+          Select an endpoint on the left to view its request, or use <PlayCircleOutlined /> to send it.
         </div>
 
         <template v-else>
@@ -344,12 +344,12 @@ const statusColor = computed(() => {
             <span class="mono req-url">{{ baseUrl }}{{ selected.requestPath() }}</span>
             <a-button type="primary" size="small" :loading="sending" @click="send()">
               <template #icon><SendOutlined /></template>
-              发送
+              Send
             </a-button>
           </div>
 
           <template v-if="selected.method === 'POST'">
-            <div class="section-title">请求体</div>
+            <div class="section-title">Request body</div>
             <a-textarea
               v-model:value="requestBody"
               class="mono editor"
@@ -357,17 +357,17 @@ const statusColor = computed(() => {
               spellcheck="false"
             />
           </template>
-          <div v-else class="muted get-hint">GET 请求没有请求体，直接发送即可。</div>
+          <div v-else class="muted get-hint">GET requests have no body.</div>
 
           <div class="section-title">
-            响应
+            Response
             <template v-if="response">
               <a-tag :bordered="false" :color="statusColor" class="mini-tag">
                 {{ response.status }} {{ response.statusText }}
               </a-tag>
               <span class="muted">{{ response.durationMs }}ms</span>
               <span v-if="response.contentType" class="muted">· {{ response.contentType.split(';')[0] }}</span>
-              <a-button type="text" size="small" class="copy-resp" @click="copyText(response.raw, response.truncated ? '完整响应已复制' : '响应已复制')">
+              <a-button type="text" size="small" class="copy-resp" @click="copyText(response.raw, response.truncated ? 'Full response copied' : 'Response copied')">
                 <template #icon><CopyOutlined /></template>
               </a-button>
             </template>
@@ -376,14 +376,14 @@ const statusColor = computed(() => {
             <!-- 和账号 / API Key 测活弹窗同一种加载态：大号转圈在上，说明文字在下 -->
             <div v-if="sending" class="resp-loading">
               <a-spin size="large" />
-              <span class="muted">等待响应…</span>
+              <span class="muted">Waiting for response…</span>
             </div>
             <a-alert v-else-if="sendError" type="error" show-icon :message="sendError" />
             <pre v-else-if="response" class="mono resp-body">{{ prettyBody }}</pre>
-            <span v-else class="muted resp-empty">还没有发送</span>
+            <span v-else class="muted resp-empty">No request sent yet</span>
           </div>
           <div v-if="response?.truncated" class="muted trunc">
-            响应太长，只显示了前 100 万字符；右上角复制的是完整内容。
+            Response truncated to the first million characters. Copy returns the full response.
           </div>
         </template>
       </div>

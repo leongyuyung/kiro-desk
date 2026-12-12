@@ -47,7 +47,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const title = computed(() =>
-  props.mode === 'all' ? '全部登录（Kiro IDE + Kiro CLI）' : '登录 Kiro CLI（含 KiroCrew）'
+  props.mode === 'all' ? 'Sign in to Kiro IDE and Kiro CLI' : 'Sign in to Kiro CLI and KiroCrew'
 )
 
 const loading = ref(true)
@@ -74,7 +74,7 @@ async function startLogin(): Promise<void> {
   } catch (e) {
     outcome.value = {
       status: 'error',
-      title: '登录 Kiro CLI 失败',
+      title: 'Could not sign in to Kiro CLI',
       alert: { type: 'error', message: errorMessage(e) },
       paths: []
     }
@@ -112,10 +112,10 @@ function initGuide(current: KiroToolsInstallInfo): InstallGuide {
   const win = current.platform === 'win32'
   const quoted = /\s/.test(bin) ? `"${bin}"` : bin
   return {
-    shell: win ? 'PowerShell' : '终端',
+    shell: win ? 'PowerShell' : 'Terminal',
     // PowerShell 里带引号的路径要用 & 才会被当成命令执行
     command: win ? `& "${bin}" login` : `${quoted} login`,
-    note: '按提示在浏览器里登录任意一个账号即可，登录完回来点「重新检测」，再写入要用的账号。',
+    note: 'Follow the browser prompts to sign in once. Return and choose Check again, then save the account you want to use.',
     url: kiroCliGuide(current.platform).url
   }
 }
@@ -134,15 +134,15 @@ const guides = computed<GuideBlock[]>(() => {
   const blocks: GuideBlock[] = []
   if (!current.kiroCli.installed) {
     blocks.push({
-      title: '安装 kiro-cli',
+      title: 'Install kiro-cli',
       guide: kiroCliGuide(current.platform),
-      after: '装好后回来点「重新检测」。'
+      after: 'After installation, return and choose Check again.'
     })
   } else if (!current.kiroCli.dbExists) {
-    blocks.push({ title: '初始化 kiro-cli', guide: initGuide(current) })
+    blocks.push({ title: 'Set up kiro-cli', guide: initGuide(current) })
   }
   if (!current.crew.installed) {
-    blocks.push({ title: '安装 Kiro Crew（可选）', guide: crewGuide(current.platform) })
+    blocks.push({ title: 'Install Kiro Crew (optional)', guide: crewGuide(current.platform) })
   }
   return blocks
 })
@@ -153,13 +153,13 @@ function continueWithoutCrew(): void {
 }
 
 function copyCommand(guide: InstallGuide): void {
-  if (guide.command) copyText(guide.command, '已复制命令')
+  if (guide.command) copyText(guide.command, 'Command copied')
 }
 
 /** 「打开所在目录」：主进程只放行 kiro-cli 自己目录下的文件 */
 async function reveal(file: string): Promise<void> {
   const res = await window.api.revealKiroCliFile(file)
-  if (!res.success) message.error(res.error || '打开目录失败')
+  if (!res.success) message.error(res.error || 'Could not open folder')
 }
 
 function openGuide(guide: InstallGuide): void {
@@ -216,7 +216,7 @@ function openGuide(guide: InstallGuide): void {
       <p v-if="outcome.tip" class="muted result-tip">{{ outcome.tip }}</p>
 
       <a-space style="width: 100%; justify-content: flex-end">
-        <a-button type="primary" @click="emit('close')">完成</a-button>
+        <a-button type="primary" @click="emit('close')">Done</a-button>
       </a-space>
     </div>
 
@@ -228,21 +228,21 @@ function openGuide(guide: InstallGuide): void {
           {{
             loggingIn
               ? props.mode === 'all'
-                ? '正在登录 Kiro IDE 并写入 kiro-cli 凭证…'
-                : '正在刷新 Token 并写入 kiro-cli 凭证…'
-              : '正在检测本机是否已安装 kiro-cli 与 Kiro Crew…'
+                ? 'Signing in to Kiro IDE and writing kiro-cli credentials…'
+                : 'Refreshing the token and writing kiro-cli credentials…'
+              : 'Checking for kiro-cli and Kiro Crew…'
           }}
         </span>
       </div>
 
       <div v-else-if="error" class="stage">
-        <a-result status="warning" title="安装检测失败" :sub-title="error">
+        <a-result status="warning" title="Could not check installation" :sub-title="error">
           <template #extra>
             <a-space>
-              <a-button @click="startLogin">跳过检测，继续登录</a-button>
+              <a-button @click="startLogin">Continue sign-in</a-button>
               <a-button type="primary" @click="check(true)">
                 <template #icon><SyncOutlined /></template>
-                重试
+                Try again
               </a-button>
             </a-space>
           </template>
@@ -252,13 +252,13 @@ function openGuide(guide: InstallGuide): void {
       <template v-else-if="info">
         <p class="tip">
           <template v-if="!info.kiroCli.installed">
-            登录 Kiro CLI 需要先在本机安装 kiro-cli。KiroCrew 也通过 kiro-cli 登录。
+            Install kiro-cli to sign in. KiroCrew also signs in through kiro-cli.
           </template>
           <template v-else-if="needsInit">
-            kiro-cli 已安装，但还没有运行过，本机还没有它的凭证库。先按下面的方法登录一次完成初始化。
+            kiro-cli is installed. Follow the steps below to sign in once and set up its credential store.
           </template>
           <template v-else>
-            kiro-cli 已安装，可以直接登录。Kiro Crew 是可选的，装好后会自动使用同一个登录账号。
+            kiro-cli is ready for sign-in. Kiro Crew is optional and uses the same account.
           </template>
         </p>
 
@@ -268,16 +268,16 @@ function openGuide(guide: InstallGuide): void {
               :color="!info.kiroCli.installed ? 'error' : needsInit ? 'warning' : 'success'"
               :bordered="false"
             >
-              {{ !info.kiroCli.installed ? '未安装' : needsInit ? '未初始化' : '已安装' }}
+              {{ !info.kiroCli.installed ? 'Missing' : needsInit ? 'Setup required' : 'Installed' }}
             </a-tag>
-            <span class="status-name">kiro-cli（必需）</span>
+            <span class="status-name">kiro-cli (required)</span>
             <span v-if="info.kiroCli.path" class="status-path muted">{{ info.kiroCli.path }}</span>
           </div>
           <div class="status-row">
             <a-tag :color="info.crew.installed ? 'success' : 'default'" :bordered="false">
-              {{ info.crew.installed ? '已安装' : '未安装' }}
+              {{ info.crew.installed ? 'Installed' : 'Missing' }}
             </a-tag>
-            <span class="status-name">Kiro Crew（可选）</span>
+            <span class="status-name">Kiro Crew (optional)</span>
             <span v-if="info.crew.path" class="status-path muted">{{ info.crew.path }}</span>
           </div>
         </div>
@@ -285,32 +285,32 @@ function openGuide(guide: InstallGuide): void {
         <div v-for="block in guides" :key="block.title" class="guide">
           <div class="guide-title">{{ block.title }}</div>
           <template v-if="block.guide.command">
-            <div class="muted">在{{ block.guide.shell }}中运行：</div>
+            <div class="muted">Run in {{ block.guide.shell }}</div>
             <code class="guide-command">{{ block.guide.command }}</code>
           </template>
           <div v-if="block.guide.note" class="muted">{{ block.guide.note }}</div>
           <div v-if="block.after" class="muted">{{ block.after }}</div>
           <a-space :size="4" class="guide-links">
             <a-button v-if="block.guide.command" size="small" type="link" @click="copyCommand(block.guide)">
-              复制命令
+              Copy command
             </a-button>
-            <a-button size="small" type="link" @click="openGuide(block.guide)">打开官网</a-button>
+            <a-button size="small" type="link" @click="openGuide(block.guide)">Open website</a-button>
           </a-space>
         </div>
 
         <div class="footer">
           <a-space>
-            <a-button @click="emit('close')">{{ info.kiroCli.installed && !needsInit ? '取消' : '关闭' }}</a-button>
+            <a-button @click="emit('close')">{{ info.kiroCli.installed && !needsInit ? 'Cancel' : 'Close' }}</a-button>
             <a-button v-if="!info.kiroCli.installed" type="primary" @click="check(true)">
               <template #icon><SyncOutlined /></template>
-              我已安装，重新检测
+              Check again after installing
             </a-button>
             <a-button v-else-if="needsInit" type="primary" @click="check(true)">
               <template #icon><SyncOutlined /></template>
-              已完成初始化，重新检测
+              Check again after setup
             </a-button>
             <a-button v-else type="primary" @click="continueWithoutCrew">
-              {{ props.mode === 'all' ? '继续全部登录' : '继续登录 Kiro CLI' }}
+              {{ props.mode === 'all' ? 'Continue sign-in to IDE and CLI' : 'Continue to Kiro CLI' }}
             </a-button>
           </a-space>
         </div>

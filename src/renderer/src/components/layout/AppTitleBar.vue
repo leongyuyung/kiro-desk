@@ -2,8 +2,6 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  CheckCircleFilled,
-  ExclamationCircleOutlined,
   LoadingOutlined
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
@@ -27,13 +25,13 @@ const keysStore = useKeysStore()
 const settingsStore = useSettingsStore()
 const { maskAccount, maskKey } = usePrivacy()
 
-const title = computed(() => (route.meta.title as string) || '主页')
+const title = computed(() => (route.meta.title as string) || 'Overview')
 
 const accountTaskLabels: Record<AccountTaskType, string> = {
-  'import-validation': '批量导入校验中',
-  'account-key-refresh': '正在刷新账户密钥',
-  'account-usage-refresh': '正在刷新账户用量与积分',
-  'account-full-refresh': '正在刷新账户密钥与积分'
+  'import-validation': 'Validating import',
+  'account-key-refresh': 'Refreshing account credentials',
+  'account-usage-refresh': 'Refreshing account usage',
+  'account-full-refresh': 'Refreshing credentials and usage'
 }
 /** 正在跑的账号任务，按通道各一块：导入校验、密钥刷新、用量刷新可以同时进行 */
 const runningAccountTasks = computed(() =>
@@ -52,22 +50,22 @@ function openDetail(id: string | null): void {
   if (id) refreshLog.openDetail(id)
 }
 
-/** 终止某条通道的账号刷新：已发出的请求会等它返回，之后不再开始新的账号 */
+/** Stop某条通道的账号刷新：已发出的请求会等它返回，之后不再开始新的账号 */
 function confirmAbort(lane: AccountTaskLane, task: AccountTaskState): void {
   if (lane === 'import') return
   confirmDanger({
-    title: '终止本轮刷新？',
-    content: `${accountTaskLabels[task.type]}，已完成 ${task.done}/${task.total}。终止后剩下的账号本轮不再刷新，已刷新的结果会保留。`,
-    okText: '终止',
+    title: 'Stop this refresh?',
+    content: `${accountTaskLabels[task.type]}: completed ${task.done}/${task.total}. Completed results are kept. Remaining accounts will not be refreshed.`,
+    okText: 'Stop',
     onOk: () => accountsStore.abortRefresh(lane)
   })
 }
 
 function confirmKeyAbort(): void {
   confirmDanger({
-    title: '终止本轮 API Key 刷新？',
-    content: `已完成 ${keysStore.usageTask.done}/${keysStore.usageTask.total}。终止后剩下的 API Key 本轮不再刷新，已刷新的结果会保留。`,
-    okText: '终止',
+    title: 'Stop refreshing API keys?',
+    content: `Completed ${keysStore.usageTask.done}/${keysStore.usageTask.total}. Completed results are kept. Remaining keys will not be refreshed.`,
+    okText: 'Stop',
     onOk: () => keysStore.abortRefresh()
   })
 }
@@ -158,7 +156,7 @@ const activeCliLabel = computed(() => {
 
 const detecting = ref(false)
 
-/** 「重新检测」同时刷新 IDE 与 Kiro CLI 两端的使用中账号 */
+/** 「Check again」同时刷新 IDE 与 Kiro CLI 两端的使用中账号 */
 async function detectActiveAccounts(): Promise<void> {
   detecting.value = true
   try {
@@ -175,13 +173,13 @@ function openActiveDetail(account: { id: string } | null): void {
 </script>
 
 <template>
-  <header class="app-titlebar">
-    <strong>{{ title }}</strong>
+  <header v-if="route.name !== 'home' || runningAccountTasks.length || keysStore.syncRunning" class="app-titlebar" :class="{ 'home-tasks': route.name === 'home' }">
+    <h1 v-if="route.name !== 'home'" class="page-heading"><template v-if="route.name === 'keys'"><span class="api-heading">API</span> keys</template><template v-else>{{ title }}</template></h1>
 
     <!-- 账号任务按通道各一块（导入校验 / 密钥刷新 / 用量刷新可同时进行） -->
     <div v-for="[lane, task] in runningAccountTasks" :key="lane" class="task">
-      <!-- 进度条、文字、倒计时整块可点：打开本轮的刷新结果；「终止」在外面，不受影响 -->
-      <a-tooltip :title="task.logId ? '查看本轮刷新结果' : undefined">
+      <!-- 进度条、文字、倒计时整块可点：打开本轮的刷新结果；「Stop」在外面，不受影响 -->
+      <a-tooltip :title="task.logId ? 'View refresh results' : undefined">
         <div
           class="task-main"
           :class="{ clickable: !!task.logId }"
@@ -204,13 +202,13 @@ function openActiveDetail(account: { id: string } | null): void {
         </div>
       </a-tooltip>
       <template v-if="lane !== 'import'">
-        <span v-if="task.aborting" class="muted task-text">正在终止…</span>
-        <a v-else class="stop-link" role="button" @click="confirmAbort(lane, task)">终止</a>
+        <span v-if="task.aborting" class="muted task-text">Stopping…</span>
+        <a v-else class="stop-link" role="button" @click="confirmAbort(lane, task)">Stop</a>
       </template>
     </div>
 
     <div v-if="keysStore.usageTask.running" class="task">
-      <a-tooltip :title="keyRunningLogId ? '查看本轮刷新结果' : undefined">
+      <a-tooltip :title="keyRunningLogId ? 'View refresh results' : undefined">
         <div
           class="task-main"
           :class="{ clickable: !!keyRunningLogId }"
@@ -224,7 +222,7 @@ function openActiveDetail(account: { id: string } | null): void {
             class="task-bar"
           />
           <span class="muted task-text">
-            正在刷新API Key用量 {{ keysStore.usageTask.done }}/{{ keysStore.usageTask.total }}
+            Refreshing API key usage {{ keysStore.usageTask.done }}/{{ keysStore.usageTask.total }}
             <span v-if="keyThrottleText" class="freeze throttle">
               <LoadingOutlined />
               {{ keyThrottleText }}
@@ -232,8 +230,8 @@ function openActiveDetail(account: { id: string } | null): void {
           </span>
         </div>
       </a-tooltip>
-      <span v-if="keysStore.refreshAborting" class="muted task-text">正在终止…</span>
-      <a v-else class="stop-link" role="button" @click="confirmKeyAbort">终止</a>
+      <span v-if="keysStore.refreshAborting" class="muted task-text">Stopping…</span>
+      <a v-else class="stop-link" role="button" @click="confirmKeyAbort">Stop</a>
     </div>
 
     <span class="toolbar-spacer" />
@@ -244,53 +242,53 @@ function openActiveDetail(account: { id: string } | null): void {
         v-if="activeLabel"
         color="green"
         style="margin: 0; cursor: pointer"
-        title="点击查看该账号详情"
+        title="View account details"
         @click="openActiveDetail(accountsStore.activeAccount)"
       >
-        <CheckCircleFilled /> IDE：{{ activeLabel }}
+        IDE: {{ activeLabel }}
       </a-tag>
       <a-tag v-else style="margin: 0">
-        <ExclamationCircleOutlined /> IDE 未匹配到账号
+        IDE account not matched
       </a-tag>
       <a-tag
         v-if="activeCliLabel"
         color="blue"
         style="margin: 0; cursor: pointer"
-        title="点击查看该账号详情"
+        title="View account details"
         @click="openActiveDetail(accountsStore.activeAccountCli)"
       >
-        <CheckCircleFilled /> Kiro CLI：{{ activeCliLabel }}
+        Kiro CLI: {{ activeCliLabel }}
       </a-tag>
       <a-tag v-else style="margin: 0">
-        <ExclamationCircleOutlined /> Kiro CLI 未匹配到账号
+        CLI account not matched
       </a-tag>
-      <a-button size="small" :loading="detecting" @click="detectActiveAccounts">重新检测</a-button>
+      <a-button size="small" :loading="detecting" @click="detectActiveAccounts">Check again</a-button>
     </template>
 
     <template v-if="showApiKeyStatus">
       <a-tag v-if="effectiveKeyLabel" color="green" style="margin: 0">
-        <CheckCircleFilled /> 当前 API Key：{{ effectiveKeyLabel }}
+        Current API key: {{ effectiveKeyLabel }}
       </a-tag>
       <a-tag v-else-if="!gatewayStatusLoaded" style="margin: 0">
-        <ExclamationCircleOutlined /> 正在检测 API Key 网关
+        Checking API key gateway
       </a-tag>
       <a-tag v-else-if="gatewayOwnsIde && selectedKeyLabel" color="gold" style="margin: 0">
-        <ExclamationCircleOutlined /> 当前 API Key：{{ selectedKeyLabel }}（等待 IDE 请求确认）
+        Current API key: {{ selectedKeyLabel }} (awaiting an IDE request)
       </a-tag>
       <a-tag v-else-if="gatewayOwnsIde" color="gold" style="margin: 0">
-        <ExclamationCircleOutlined /> 网关已接管 IDE，但尚未选择 API Key
+        Gateway connected; select an API key
       </a-tag>
       <a-tag v-else-if="gatewayEnabled && selectedKeyLabel" color="orange" style="margin: 0">
-        <ExclamationCircleOutlined /> 已选择 API Key：{{ selectedKeyLabel }}；IDE 接管状态异常
+        Selected API key: {{ selectedKeyLabel }}; IDE connection needs attention
       </a-tag>
       <a-tag v-else-if="gatewayEnabled" color="orange" style="margin: 0">
-        <ExclamationCircleOutlined /> API Key 网关已开启，但 IDE 端点未接管
+        Gateway enabled; IDE not connected
       </a-tag>
       <a-tag v-else style="margin: 0">
-        <ExclamationCircleOutlined /> API Key 网关未开启
+        API key gateway off
       </a-tag>
       <a-button size="small" :loading="keysStore.detecting" @click="detectCurrentApiKey">
-        重新检测
+        Check again
       </a-button>
     </template>
 
@@ -301,7 +299,7 @@ function openActiveDetail(account: { id: string } | null): void {
 
 <style scoped>
 /*
- * 进度条、文字、倒计时、终止统一按中线对齐：子项都用 flex 居中、行高 1，
+ * 进度条、文字、倒计时、Stop统一按中线对齐：子项都用 flex 居中、行高 1，
  * 避免 a-progress 自带的行高和行内元素的基线把它们错开。
  */
 .task {

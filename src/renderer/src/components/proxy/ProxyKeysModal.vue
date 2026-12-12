@@ -44,7 +44,7 @@ async function load(): Promise<void> {
   try {
     const res = await window.api.listProxyKeys()
     if (res.success && res.data) keys.value = res.data
-    else message.error(res.error || '读取 API Key 失败')
+    else message.error(res.error || 'Could not read API keys')
   } finally {
     loading.value = false
   }
@@ -66,13 +66,13 @@ async function create(): Promise<void> {
       name: newName.value.trim() || undefined,
       creditLimit: newLimit.value ?? 0
     })
-    if (!res.success || !res.data) return void message.error(res.error || '添加失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not add key')
     newName.value = ''
     newLimit.value = null
     await load()
     // 新建的那条默认露出明文：用户刚建完大概率就要复制
     revealed.value = new Set([...revealed.value, res.data.id])
-    message.success(`已添加「${res.data.name}」`)
+    message.success(`Added "${res.data.name}"`)
     emit('changed')
   } finally {
     creating.value = false
@@ -96,7 +96,7 @@ function maskKey(key: string): string {
 }
 
 function limitText(key: ProxyApiKeyView): string {
-  return key.creditLimit > 0 ? formatCredits(key.creditLimit, true) : '不限'
+  return key.creditLimit > 0 ? formatCredits(key.creditLimit, true) : 'Unlimited'
 }
 
 /** 额度用了多少，进度条用；不限额度返回 null */
@@ -106,17 +106,17 @@ function usedPercent(key: ProxyApiKeyView): number | null {
 }
 
 const columns = [
-  { title: '名称', key: 'name', width: 240, ellipsis: true },
+  { title: 'Name', key: 'name', width: 240, ellipsis: true },
   { title: 'API Key', key: 'key' },
-  { title: '额度', key: 'limit', width: 150 },
-  { title: '请求', key: 'requests', width: 72, align: 'right' as const },
-  { title: '启用', key: 'enabled', width: 64, align: 'center' as const },
-  { title: '操作', key: 'action', width: 230, align: 'center' as const }
+  { title: 'Limit', key: 'limit', width: 150 },
+  { title: 'Requests', key: 'requests', width: 72, align: 'right' as const },
+  { title: 'Enabled', key: 'enabled', width: 64, align: 'center' as const },
+  { title: 'Actions', key: 'action', width: 230, align: 'center' as const }
 ]
 
 async function toggleEnabled(key: ProxyApiKeyView, enabled: boolean): Promise<void> {
   const res = await window.api.updateProxyKey(key.id, { enabled })
-  if (!res.success || !res.data) return void message.error(res.error || '操作失败')
+  if (!res.success || !res.data) return void message.error(res.error || 'Operation failed')
   keys.value = res.data
 }
 
@@ -128,24 +128,24 @@ async function toggleEnabled(key: ProxyApiKeyView, enabled: boolean): Promise<vo
  */
 function makeDefault(key: ProxyApiKeyView): void {
   confirmDanger({
-    title: `使用「${key.name}」？`,
+    title: `Use "${key.name}"?`,
     content:
-      '它会成为当前使用的 Key（页面上显示、一键写入客户端的就是它）；原来的 Key 转为自定义 Key「原默认 Key」，仍然可用。' +
-      '名称、额度与用量统计都跟着各自的密钥走。' +
-      '已一键写入过的客户端需要重新写入一次。',
-    okText: '使用该 Key',
+      'This becomes the current key shown on the page and written to clients. The old key remains available as a custom key. ' +
+      'Names, limits, and usage remain with their keys. ' +
+      'Reapply settings to clients already configured.',
+    okText: 'Use this key',
     zIndex: 1100,
     maskClosable: true,
     onOk: async () => {
       const res = await window.api.setDefaultProxyKey(key.id)
-      if (!res.success || !res.data) return void message.error(res.error || '设置失败')
+      if (!res.success || !res.data) return void message.error(res.error || 'Could not set key')
       keys.value = res.data.keys
       // 外面页面显示的默认 Key 与客户端接入状态都跟着变
       proxyStore.config = res.data.config
       proxyStore.status = res.data.status
       void proxyStore.loadClients()
       if (detailId.value === key.id) detailId.value = null
-      message.success(`已切换为使用「${key.name}」`)
+      message.success(`Now using "${key.name}"`)
       emit('changed')
     }
   })
@@ -153,17 +153,17 @@ function makeDefault(key: ProxyApiKeyView): void {
 
 function remove(key: ProxyApiKeyView): void {
   confirmDelete({
-    title: `删除「${key.name}」`,
-    content: '删除后使用这个 Key 的客户端会立即被拒绝，它的用量统计也会一起删除。',
+    title: `Delete "${key.name}"`,
+    content: 'Clients using this key will be rejected immediately and its usage statistics will be deleted.',
     // 从弹窗里发起，确认框得压在它上面
     zIndex: 1100,
     maskClosable: true,
     onOk: async () => {
       const res = await window.api.deleteProxyKey(key.id)
-      if (!res.success || !res.data) return void message.error(res.error || '删除失败')
+      if (!res.success || !res.data) return void message.error(res.error || 'Delete failed')
       keys.value = res.data
       if (detailId.value === key.id) detailId.value = null
-      message.success('已删除')
+      message.success('Deleted')
       emit('changed')
     }
   })
@@ -207,8 +207,8 @@ const total = computed<ProxyKeyStats>(
 
 /** 4 位以上的 token 数用万作单位，否则卡片上一长串数字看不过来 */
 function compact(n: number): string {
-  if (n >= 100_000_000) return `${(n / 100_000_000).toFixed(2)} 亿`
-  if (n >= 10_000) return `${(n / 10_000).toFixed(1)} 万`
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
   return String(Math.round(n))
 }
 
@@ -232,17 +232,17 @@ function startEdit(key: ProxyApiKeyView | null | undefined = detail.value): void
 async function saveEdit(): Promise<void> {
   const target = editTarget.value
   if (!target) return
-  if (!editName.value.trim()) return void message.warning('请填写名称')
+  if (!editName.value.trim()) return void message.warning('Enter a name')
   saving.value = true
   try {
     const res = await window.api.updateProxyKey(target.id, {
       name: editName.value,
       creditLimit: editLimit.value ?? 0
     })
-    if (!res.success || !res.data) return void message.error(res.error || '保存失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Save failed')
     keys.value = res.data
     editTarget.value = null
-    message.success('已保存')
+    message.success('Saved')
     emit('changed')
   } finally {
     saving.value = false
@@ -253,14 +253,14 @@ function resetUsage(): void {
   const target = detail.value
   if (!target) return
   confirmDanger({
-    title: `清空「${target.name}」的用量统计？`,
-    content: '总计、按模型、每日统计和明细都会清零；有额度的 Key 会重新从 0 开始计。',
-    okText: '清空',
+    title: `Clear usage statistics for "${target.name}"?`,
+    content: 'Totals, model and daily statistics, and details will be cleared. A limited key starts counting from zero.',
+    okText: 'Clear',
     zIndex: 1100,
     maskClosable: true,
     onOk: async () => {
       const res = await window.api.resetProxyKeyUsage(target.id)
-      if (!res.success || !res.data) return void message.error(res.error || '清空失败')
+      if (!res.success || !res.data) return void message.error(res.error || 'Clear failed')
       keys.value = res.data
       await loadUsage()
     }
@@ -277,12 +277,12 @@ const modelRows = computed(() =>
 )
 
 const modelColumns = [
-  { title: '模型', dataIndex: 'model', key: 'model', ellipsis: true },
-  { title: '请求', dataIndex: 'requests', key: 'requests', width: 80, align: 'right' as const },
-  { title: '失败', dataIndex: 'failed', key: 'failed', width: 70, align: 'right' as const },
-  { title: '输入 tokens', key: 'inputTokens', width: 110, align: 'right' as const },
-  { title: '输出 tokens', key: 'outputTokens', width: 110, align: 'right' as const },
-  { title: '积分', key: 'credits', width: 90, align: 'right' as const }
+  { title: 'Model', dataIndex: 'model', key: 'model', ellipsis: true },
+  { title: 'Requests', dataIndex: 'requests', key: 'requests', width: 80, align: 'right' as const },
+  { title: 'Failed', dataIndex: 'failed', key: 'failed', width: 70, align: 'right' as const },
+  { title: 'Input tokens', key: 'inputTokens', width: 110, align: 'right' as const },
+  { title: 'Output tokens', key: 'outputTokens', width: 110, align: 'right' as const },
+  { title: 'Credits', key: 'credits', width: 90, align: 'right' as const }
 ]
 
 // ---- 明细 ----
@@ -299,14 +299,14 @@ const recentRows = computed(() =>
 )
 
 const recentColumns = [
-  { title: '时间', key: 'at', width: 150 },
-  { title: '模型', dataIndex: 'model', key: 'model', ellipsis: true },
-  { title: '协议', key: 'protocol', width: 96 },
-  { title: '状态', key: 'ok', width: 64 },
-  { title: '输入', key: 'inputTokens', width: 84, align: 'right' as const },
-  { title: '输出', key: 'outputTokens', width: 84, align: 'right' as const },
-  { title: '积分', key: 'credits', width: 80, align: 'right' as const },
-  { title: '耗时', key: 'durationMs', width: 80, align: 'right' as const }
+  { title: 'Time', key: 'at', width: 150 },
+  { title: 'Model', dataIndex: 'model', key: 'model', ellipsis: true },
+  { title: 'Protocol', key: 'protocol', width: 96 },
+  { title: 'Status', key: 'ok', width: 64 },
+  { title: 'Input', key: 'inputTokens', width: 84, align: 'right' as const },
+  { title: 'Output', key: 'outputTokens', width: 84, align: 'right' as const },
+  { title: 'Credits', key: 'credits', width: 80, align: 'right' as const },
+  { title: 'Duration', key: 'durationMs', width: 80, align: 'right' as const }
 ]
 
 // ============ 每日折线 ============
@@ -314,8 +314,8 @@ const recentColumns = [
 type Metric = 'credits' | 'requests' | 'tokens'
 const metric = ref<Metric>('credits')
 const metricOptions = [
-  { label: '积分', value: 'credits' },
-  { label: '请求', value: 'requests' },
+  { label: 'Credits', value: 'credits' },
+  { label: 'Requests', value: 'requests' },
   { label: 'Tokens', value: 'tokens' }
 ]
 
@@ -342,7 +342,7 @@ function disabledFuture(current: Dayjs): boolean {
   return current.isAfter(dayjs(), 'day')
 }
 
-const rangePresets = [7, 30, 90].map((n) => ({ label: `最近 ${n} 天`, value: lastDays(n) }))
+const rangePresets = [7, 30, 90].map((n) => ({ label: `Last ${n} days`, value: lastDays(n) }))
 
 function dayKey(at: number): string {
   const d = new Date(at)
@@ -519,12 +519,12 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
           </a-button>
           <KeyOutlined />
           {{ detail.name }}
-          <a-tag v-if="detail.isDefault" :bordered="false" color="success">当前使用</a-tag>
-          <a-tag v-else-if="!detail.enabled" :bordered="false">已停用</a-tag>
+          <a-tag v-if="detail.isDefault" :bordered="false" color="success">Current</a-tag>
+          <a-tag v-else-if="!detail.enabled" :bordered="false">Disabled</a-tag>
         </template>
         <template v-else>
           <KeyOutlined />
-          API Key 管理
+          Manage API keys
         </template>
       </span>
     </template>
@@ -535,10 +535,10 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
         <a-form layout="vertical" class="create-form">
           <a-row :gutter="12" align="bottom">
             <a-col :span="11">
-              <a-form-item label="名称">
+              <a-form-item label="Name">
                 <a-input
                   v-model:value="newName"
-                  placeholder="例如：给 Cherry Studio 用（留空自动命名）"
+                  placeholder="e.g. Cherry Studio (leave blank to name automatically)"
                   :maxlength="40"
                   allow-clear
                   @press-enter="create"
@@ -546,13 +546,13 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
               </a-form-item>
             </a-col>
             <a-col :span="7">
-              <a-form-item label="积分额度">
+              <a-form-item label="CreditsLimit">
                 <a-input-number
                   v-model:value="newLimit"
                   :min="0"
                   :step="10"
                   :precision="2"
-                  placeholder="不填或 0 为不限"
+                  placeholder="Blank or 0 means unlimited"
                   style="width: 100%"
                 />
               </a-form-item>
@@ -561,7 +561,7 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
               <a-form-item label=" ">
                 <a-button type="primary" block :loading="creating" @click="create">
                   <template #icon><PlusOutlined /></template>
-                  添加 Key
+                  Add key
                 </a-button>
               </a-form-item>
             </a-col>
@@ -569,10 +569,10 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
         </a-form>
 
         <div class="list-head">
-          <span class="list-title">全部 API Key（{{ keys.length }}）</span>
+          <span class="list-title">All API keys ({{ keys.length }})</span>
           <a-button type="text" size="small" :loading="loading" @click="load">
             <template #icon><ReloadOutlined /></template>
-            刷新
+            Refresh
           </a-button>
         </div>
 
@@ -591,7 +591,7 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
                   <span class="key-name" :title="record.name">{{ record.name }}</span>
                   <!-- 默认 Key 就是当前在用的那个：页面上显示、一键写入客户端的都是它 -->
                   <a-tag v-if="record.isDefault" :bordered="false" color="success" class="mini-tag">
-                    当前使用
+                    Current
                   </a-tag>
                 </span>
               </template>
@@ -606,7 +606,7 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
                       <EyeOutlined v-else />
                     </template>
                   </a-button>
-                  <a-button type="text" size="small" @click="copyText(record.key, 'API Key 已复制')">
+                  <a-button type="text" size="small" @click="copyText(record.key, 'API key copied')">
                     <template #icon><CopyOutlined /></template>
                   </a-button>
                 </span>
@@ -642,15 +642,15 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
               <template v-else-if="column.key === 'action'">
                 <!-- 纯文字按钮：几个动作并排时比一排图标更好认 -->
                 <span class="row-actions">
-                  <a-button type="link" size="small" @click.stop="openDetail(record)">统计</a-button>
-                  <a-button type="link" size="small" @click.stop="startEdit(record)">编辑</a-button>
+                  <a-button type="link" size="small" @click.stop="openDetail(record)">Statistics</a-button>
+                  <a-button type="link" size="small" @click.stop="startEdit(record)">Edit</a-button>
                   <a-tooltip
                     :title="
                       record.isDefault
-                        ? '正在使用这个 Key'
+                        ? 'This key is in use'
                         : record.enabled
                           ? ''
-                          : '已停用的 Key 不能使用，请先启用'
+                          : 'Enable this key before use'
                     "
                   >
                     <a-button
@@ -659,10 +659,10 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
                       :disabled="record.isDefault || !record.enabled"
                       @click.stop="makeDefault(record)"
                     >
-                      使用该 Key
+                      Use this key
                     </a-button>
                   </a-tooltip>
-                  <a-tooltip :title="record.isDefault ? '当前使用的 Key 不能删除，可以在外面重新生成' : ''">
+                  <a-tooltip :title="record.isDefault ? 'The current key cannot be deleted; regenerate it on the main page.' : ''">
                     <a-button
                       type="link"
                       size="small"
@@ -670,14 +670,14 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
                       :disabled="record.isDefault"
                       @click.stop="remove(record)"
                     >
-                      删除
+                      Delete
                     </a-button>
                   </a-tooltip>
                 </span>
               </template>
             </template>
             <template #emptyText>
-              <span class="muted">还没有 API Key，在上面添加一个</span>
+              <span class="muted">No API keys yet. Add one above.</span>
             </template>
           </a-table>
         </div>
@@ -696,47 +696,47 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
                 <EyeOutlined v-else />
               </template>
             </a-button>
-            <a-button type="text" size="small" @click="copyText(detail.key, 'API Key 已复制')">
+            <a-button type="text" size="small" @click="copyText(detail.key, 'API key copied')">
               <template #icon><CopyOutlined /></template>
             </a-button>
           </div>
           <a-space>
             <a-button size="small" @click="startEdit(detail)">
               <template #icon><EditOutlined /></template>
-              编辑
+              Edit
             </a-button>
             <a-button size="small" :loading="usageLoading" @click="loadUsage">
               <template #icon><ReloadOutlined /></template>
             </a-button>
             <a-button size="small" danger :disabled="!total.requests" @click="resetUsage">
-              清空统计
+              Clear statistics
             </a-button>
           </a-space>
         </div>
 
         <div class="stat-cards">
           <div class="stat-card">
-            <span class="muted">总请求</span>
+            <span class="muted">Total requests</span>
             <strong class="num">{{ total.requests }}</strong>
-            <span v-if="total.failed" class="muted sub bad">失败 {{ total.failed }}</span>
+            <span v-if="total.failed" class="muted sub bad">Failed {{ total.failed }}</span>
           </div>
           <div class="stat-card">
-            <span class="muted">总积分</span>
+            <span class="muted">Total credits</span>
             <strong class="num">{{ formatCredits(total.credits, true) }}</strong>
-            <span class="muted sub">额度 {{ limitText(detail) }}</span>
+            <span class="muted sub">Limit {{ limitText(detail) }}</span>
           </div>
           <div class="stat-card">
-            <span class="muted">输入 tokens</span>
+            <span class="muted">Input tokens</span>
             <strong class="num">{{ compact(total.inputTokens) }}</strong>
           </div>
           <div class="stat-card">
-            <span class="muted">输出 tokens</span>
+            <span class="muted">Output tokens</span>
             <strong class="num">{{ compact(total.outputTokens) }}</strong>
           </div>
         </div>
 
         <a-tabs v-model:active-key="tab" size="small" class="detail-tabs">
-          <a-tab-pane key="daily" tab="每日统计">
+          <a-tab-pane key="daily" tab="Daily">
             <div class="chart-head">
               <!-- 不写 size，跟随设置里的控件尺寸（默认 / 大尺寸） -->
               <a-segmented v-model:value="metric" :options="metricOptions" />
@@ -802,21 +802,21 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
               </svg>
               <div v-else class="chart-empty muted">
                 <LineChartOutlined />
-                还没有用量
+                No usage yet
               </div>
               <div v-if="hoverPoint" class="tooltip" :style="tooltipStyle">
                 <div class="tooltip-time">{{ hoverPoint.day }}</div>
-                <div>请求 <strong>{{ hoverPoint.stats.requests }}</strong></div>
-                <div>积分 <strong>{{ formatCredits(hoverPoint.stats.credits, true) }}</strong></div>
+                <div>Requests <strong>{{ hoverPoint.stats.requests }}</strong></div>
+                <div>Credits <strong>{{ formatCredits(hoverPoint.stats.credits, true) }}</strong></div>
                 <div>
-                  tokens 入 {{ compact(hoverPoint.stats.inputTokens) }} / 出
+                  Tokens in {{ compact(hoverPoint.stats.inputTokens) }} / out
                   {{ compact(hoverPoint.stats.outputTokens) }}
                 </div>
               </div>
             </div>
           </a-tab-pane>
 
-          <a-tab-pane key="model" tab="按模型">
+          <a-tab-pane key="model" tab="By model">
             <div ref="modelBox" data-box="model" class="fill-box">
             <a-table
               :columns="modelColumns"
@@ -841,12 +841,12 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
                   <span class="num">{{ formatCredits(record.credits, true) }}</span>
                 </template>
               </template>
-              <template #emptyText><span class="muted">还没有用量</span></template>
+              <template #emptyText><span class="muted">No usage yet</span></template>
             </a-table>
             </div>
           </a-tab-pane>
 
-          <a-tab-pane key="recent" :tab="`用量历史（${recentRows.length}）`">
+          <a-tab-pane key="recent" :tab="`Usage history (${recentRows.length})`">
             <div ref="recentBox" data-box="recent" class="fill-box">
             <a-table
               :columns="recentColumns"
@@ -869,7 +869,7 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
                 </template>
                 <template v-else-if="column.key === 'ok'">
                   <a-tag :bordered="false" :color="record.ok ? 'success' : 'error'">
-                    {{ record.ok ? '成功' : '失败' }}
+                    {{ record.ok ? 'Success' : 'Failed' }}
                   </a-tag>
                 </template>
                 <template v-else-if="column.key === 'inputTokens'">
@@ -885,7 +885,7 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
                   <span class="num muted">{{ (record.durationMs / 1000).toFixed(1) }}s</span>
                 </template>
               </template>
-              <template #emptyText><span class="muted">还没有用量</span></template>
+              <template #emptyText><span class="muted">No usage yet</span></template>
             </a-table>
             </div>
           </a-tab-pane>
@@ -900,24 +900,24 @@ const tab = ref<'daily' | 'model' | 'recent'>('daily')
     centered
     :width="420"
     :z-index="1100"
-    :title="editTarget ? `编辑「${editTarget.name}」` : ''"
-    ok-text="保存"
+    :title="editTarget ? `Edit「${editTarget.name}」` : ''"
+    ok-text="Save"
     :confirm-loading="saving"
     :mask-closable="true"
     @ok="saveEdit"
     @cancel="editTarget = null"
   >
     <a-form layout="vertical" class="edit-form">
-      <a-form-item label="名称" required>
-        <a-input v-model:value="editName" :maxlength="40" placeholder="例如：给 Cherry Studio 用" @press-enter="saveEdit" />
+      <a-form-item label="Name" required>
+        <a-input v-model:value="editName" :maxlength="40" placeholder="e.g. Cherry Studio" @press-enter="saveEdit" />
       </a-form-item>
-      <a-form-item label="积分额度" extra="不填或填 0 表示不限；已用积分达到额度后，这个 Key 的请求返回 429">
+      <a-form-item label="CreditsLimit" extra="Leave blank or enter 0 for unlimited. Requests return 429 when the limit is reached.">
         <a-input-number
           v-model:value="editLimit"
           :min="0"
           :step="10"
           :precision="2"
-          placeholder="不填或 0 为不限"
+          placeholder="Blank or 0 means unlimited"
           style="width: 100%"
         />
       </a-form-item>

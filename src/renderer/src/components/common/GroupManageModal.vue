@@ -73,8 +73,8 @@ async function submitNew(): Promise<void> {
     if (res.error) return void message.error(res.error)
     newName.value = ''
     // 同名会复用已有分组，什么也没新建，用警告提示
-    if (res.created) message.success(`已添加分组「${res.group?.name}」`)
-    else message.warning(`分组「${res.group?.name}」已存在`)
+    if (res.created) message.success(`Added group "${res.group?.name}"`)
+    else message.warning(`Group "${res.group?.name}" already exists`)
   } finally {
     saving.value = false
   }
@@ -84,16 +84,16 @@ async function submitNew(): Promise<void> {
 function removeText(ids: string[], label: string): string {
   const items = ids.reduce((sum, id) => sum + (counts.value[id] ?? 0), 0)
   return items
-    ? `确认删除${label}？其下 ${items} 个${props.entity}会变为未分组，${props.entity}本身不会被删除。`
-    : `确认删除${label}？`
+    ? `Delete ${label}? ${items} ${props.entity} will become ungrouped; the items will not be deleted.`
+    : `Delete ${label}?`
 }
 
 const batchRemoveText = computed(() =>
-  removeText(checked.value, `选中的 ${checked.value.length} 个分组`)
+  removeText(checked.value, `${checked.value.length} selected groups`)
 )
 
 function groupRemoveText(group: AccountGroup): string {
-  return removeText([group.id], `分组「${group.name}」`)
+  return removeText([group.id], `group "${group.name}"`)
 }
 
 /** 气泡里确认后执行；GroupApi 只有单个删除，逐个删 */
@@ -104,7 +104,7 @@ async function removeIds(ids: string[]): Promise<void> {
       const error = await props.api.remove(id)
       if (error) return void message.error(error)
     }
-    message.success(`已删除 ${ids.length} 个分组`)
+    message.success(`Deleted ${ids.length} groups`)
   } finally {
     deleting.value = false
   }
@@ -122,7 +122,7 @@ async function submitRename(): Promise<void> {
   const error = await props.api.rename(target.id, renameValue.value)
   if (error) return void (renameError.value = error)
   renaming.value = null
-  message.success('已修改分组名称')
+  message.success('Group renamed')
 }
 
 async function reorder(orderedIds: string[]): Promise<void> {
@@ -134,7 +134,7 @@ async function reorder(orderedIds: string[]): Promise<void> {
 <template>
   <a-modal
     :open="true"
-    title="管理分组"
+    title="Manage groups"
     centered
     width="760px"
     :z-index="1050"
@@ -146,40 +146,40 @@ async function reorder(orderedIds: string[]): Promise<void> {
       <a-space-compact block>
         <a-input
           v-model:value="newName"
-          placeholder="新建分组名称"
+          placeholder="New group name"
           :maxlength="30"
           allow-clear
           @press-enter="submitNew"
         />
         <a-button type="primary" :disabled="!newName.trim()" :loading="saving" @click="submitNew">
           <template #icon><PlusOutlined /></template>
-          添加
+          Add
         </a-button>
       </a-space-compact>
 
       <div class="toolbar">
         <span class="muted">
-          {{ checked.length ? `已选 ${checked.length} 个分组，共 ${checkedItems} 个${props.entity}` : '点击分组勾选，长按可拖动排序，右键或右侧三点可改名 / 删除' }}
+          {{ checked.length ? `${checked.length} groups selected, ${checkedItems} ${props.entity} total` : 'Select groups; drag to reorder. Use the menu to rename or delete.' }}
         </span>
         <a-space :size="4">
           <a-button size="small" :disabled="!groups.length" @click="checkAll">
-            {{ allChecked ? '取消全选' : '全选' }}
+            {{ allChecked ? 'Deselect all' : 'Select all' }}
           </a-button>
-          <a-button size="small" :disabled="!groups.length" @click="invert">反选</a-button>
+          <a-button size="small" :disabled="!groups.length" @click="invert">Invert selection</a-button>
           <a-popconfirm
             :disabled="!checked.length"
             placement="bottomRight"
-            title="批量删除分组"
+            title="Delete selected groups"
             :description="batchRemoveText"
-            ok-text="确认删除"
-            cancel-text="取消"
+            ok-text="Delete"
+            cancel-text="Cancel"
             :ok-button-props="{ danger: true }"
             :overlay-style="{ zIndex: 1100, maxWidth: '320px' }"
             @confirm="removeIds([...checked])"
           >
             <a-button size="small" danger :disabled="!checked.length" :loading="deleting">
               <template #icon><DeleteOutlined /></template>
-              批量删除
+              Delete selected
             </a-button>
           </a-popconfirm>
         </a-space>
@@ -200,18 +200,18 @@ async function reorder(orderedIds: string[]): Promise<void> {
         @remove="(group) => removeIds([group.id])"
         @reorder="reorder"
       />
-      <GroupEmpty v-else text="还没有分组，先在上面新建一个" height="432px" />
+      <GroupEmpty v-else text="No groups yet. Create one above." height="432px" />
     </div>
 
     <a-modal
       v-if="renaming"
       :open="true"
-      title="编辑分组名称"
+      title="Rename group"
       centered
       width="420px"
       :z-index="1100"
-      ok-text="保存"
-      cancel-text="取消"
+      ok-text="Save"
+      cancel-text="Cancel"
       @ok="submitRename"
       @cancel="renaming = null"
     >
@@ -222,7 +222,7 @@ async function reorder(orderedIds: string[]): Promise<void> {
       >
         <a-input
           v-model:value="renameValue"
-          placeholder="分组名称"
+          placeholder="Group name"
           :maxlength="30"
           allow-clear
           @press-enter="submitRename"

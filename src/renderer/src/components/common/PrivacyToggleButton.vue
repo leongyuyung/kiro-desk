@@ -19,8 +19,12 @@ import {
 } from '@shared/privacyFields'
 
 const props = withDefaults(
-  defineProps<{ size?: 'small' | 'middle' | 'large'; scope?: 'account' | 'key' }>(),
-  { scope: 'account' }
+  defineProps<{
+    size?: 'small' | 'middle' | 'large'
+    scope?: 'account' | 'key'
+    variant?: 'toolbar' | 'status' | 'fields'
+  }>(),
+  { scope: 'account', variant: 'toolbar' }
 )
 
 const settingsStore = useSettingsStore()
@@ -33,7 +37,8 @@ function togglePrivacy(): void {
 // ============ 打码范围 ============
 const settingsOpen = ref(false)
 const isAccount = computed(() => props.scope === 'account')
-const options = computed(() => (isAccount.value ? ACCOUNT_PRIVACY_OPTIONS : KEY_PRIVACY_OPTIONS))
+const labels: Record<string, string> = { email: 'Email', nickname: 'Nickname', note: 'Note', group: 'Group labels', apiKey: 'API key' }
+const options = computed(() => (isAccount.value ? ACCOUNT_PRIVACY_OPTIONS : KEY_PRIVACY_OPTIONS).map((option) => ({ ...option, label: labels[option.value] })))
 const defaults = computed<string[]>(() =>
   isAccount.value ? DEFAULT_ACCOUNT_PRIVACY_FIELDS : DEFAULT_KEY_PRIVACY_FIELDS
 )
@@ -65,13 +70,48 @@ function save(next: string[]): void {
 </script>
 
 <template>
-  <a-button-group :size="size">
+  <a-button
+    v-if="variant === 'status'"
+    type="text"
+    :size="size"
+    class="credential-text-control credential-mask-status"
+    :class="{ 'is-active': privacyMode }"
+    :aria-pressed="privacyMode"
+    :title="privacyMode ? 'Turn off privacy masking' : 'Turn on privacy masking'"
+    @click="togglePrivacy"
+  >
+    Masking {{ privacyMode ? 'on' : 'off' }}
+  </a-button>
+  <section v-else-if="variant === 'fields'" class="privacy-field-settings" aria-label="Masked fields">
+    <div class="privacy-title">
+      <h4>Masked fields</h4>
+      <a-button type="link" size="small" :disabled="isDefault" @click="save(defaults)">
+        Restore defaults
+      </a-button>
+    </div>
+    <a-checkbox-group
+      class="privacy-options"
+      :value="selected"
+      @change="(v: any) => save(v as string[])"
+    >
+      <a-checkbox
+        v-for="o in options"
+        :key="o.value"
+        :value="o.value"
+        :disabled="locked.includes(o.value)"
+        :title="locked.includes(o.value) ? 'Always masked' : undefined"
+      >
+        {{ o.label }}
+      </a-checkbox>
+    </a-checkbox-group>
+  </section>
+  <a-button-group v-else :size="size">
     <a-button :size="size" :type="privacyMode ? 'primary' : 'default'" @click="togglePrivacy">
       <template #icon>
         <EyeInvisibleOutlined v-if="privacyMode" />
         <EyeOutlined v-else />
       </template>
-      {{ privacyMode ? '隐私打码中' : '隐私打码' }}
+      {{ privacyMode ? 'Privacy masking on' : 'Privacy masking' }}
     </a-button>
     <a-popover
       v-model:open="settingsOpen"
@@ -81,9 +121,9 @@ function save(next: string[]): void {
     >
       <template #title>
         <div class="privacy-title">
-          <span>打码内容</span>
+          <span>Fields to mask</span>
           <a-button type="link" size="small" :disabled="isDefault" @click="save(defaults)">
-            恢复默认
+            Restore defaults
           </a-button>
         </div>
       </template>
@@ -99,7 +139,7 @@ function save(next: string[]): void {
               :key="o.value"
               :value="o.value"
               :disabled="locked.includes(o.value)"
-              :title="locked.includes(o.value) ? '始终打码，不可取消' : undefined"
+              :title="locked.includes(o.value) ? 'Always masked' : undefined"
             >
               {{ o.label }}
             </a-checkbox>
@@ -109,8 +149,8 @@ function save(next: string[]): void {
       <a-button
         :size="size"
         :type="privacyMode ? 'primary' : 'default'"
-        title="设置打码内容"
-        aria-label="设置打码内容"
+        title="Choose fields to mask"
+        aria-label="Choose fields to mask"
       >
         <template #icon><SettingOutlined /></template>
       </a-button>
@@ -130,4 +170,9 @@ function save(next: string[]): void {
   gap: 12px;
 }
 .privacy-title :deep(.ant-btn-link) { padding: 0 4px; }
+.privacy-title h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.privacy-field-settings .privacy-title { margin-bottom: 12px; }
+.privacy-field-settings .privacy-title :deep(.ant-btn) { font-size: 12px; }
+.privacy-field-settings .privacy-options { gap: 9px; font-size: 13px; }
+.privacy-field-settings .privacy-options :deep(.ant-checkbox-wrapper) { font-size: inherit; }
 </style>

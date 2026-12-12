@@ -21,7 +21,7 @@ export async function freshAccount(
   onRefreshing?.(true)
   try {
     const res = await store.refreshToken(account.id)
-    if (!res.ok) throw new Error(`刷新密钥失败：${res.error}`)
+    if (!res.ok) throw new Error(`Credential refresh failed: ${res.error}`)
     return store.get(account.id) ?? current
   } finally {
     onRefreshing?.(false)

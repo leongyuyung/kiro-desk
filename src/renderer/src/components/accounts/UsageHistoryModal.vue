@@ -49,7 +49,7 @@ const subjectInfo = computed<UsageHistorySubject | null>(() => {
     id: props.account.id,
     label: displayEmail(props.account.email, maskAccount('email')),
     percentUsed: props.account.usage.percentUsed ?? 0,
-    noun: '账号'
+    noun: 'account'
   }
 })
 const open = computed(() => !!subjectInfo.value)
@@ -79,9 +79,9 @@ async function clearHistory(): Promise<void> {
   const subject = subjectInfo.value
   if (!subject) return
   const res = await window.api.clearUsageHistory(subject.id)
-  if (!res.success) return void message.error(res.error || '清空失败')
+  if (!res.success) return void message.error(res.error || 'Could not clear history')
   entries.value = []
-  message.success(`已清空 ${res.data?.cleared ?? 0} 条记录`)
+  message.success(`Cleared usage records (${res.data?.cleared ?? 0})`)
 }
 
 // ============ 汇总 ============
@@ -163,11 +163,11 @@ const rows = computed(() =>
 )
 
 const columns = [
-  { title: '时间', key: 'at', dataIndex: 'at', width: 170 },
-  { title: '已用积分', key: 'current', dataIndex: 'current', width: 110, align: 'right' as const },
-  { title: '变化', key: 'delta', dataIndex: 'delta', width: 100, align: 'right' as const },
-  { title: '占比', key: 'percentUsed', dataIndex: 'percentUsed', width: 90, align: 'right' as const },
-  { title: '额度构成', key: 'breakdown', dataIndex: 'breakdown' }
+  { title: 'Time', key: 'at', dataIndex: 'at', width: 170 },
+  { title: 'Credits used', key: 'current', dataIndex: 'current', width: 110, align: 'right' as const },
+  { title: 'Change', key: 'delta', dataIndex: 'delta', width: 100, align: 'right' as const },
+  { title: 'Share', key: 'percentUsed', dataIndex: 'percentUsed', width: 90, align: 'right' as const },
+  { title: 'Credit breakdown', key: 'breakdown', dataIndex: 'breakdown' }
 ]
 
 function deltaText(value: number): string {
@@ -181,9 +181,9 @@ function breakdownText(entry: UsageHistoryEntry): string {
   const p = precision.value
   const pair = (current?: number, limit?: number): string =>
     formatCreditsPair(current, limit, p, true)
-  if (entry.baseLimit) parts.push(`基础 ${pair(entry.baseCurrent, entry.baseLimit)}`)
-  if (entry.freeTrialLimit) parts.push(`试用 ${pair(entry.freeTrialCurrent, entry.freeTrialLimit)}`)
-  if (entry.bonusLimit) parts.push(`奖励 ${pair(entry.bonusCurrent, entry.bonusLimit)}`)
+  if (entry.baseLimit) parts.push(`Base ${pair(entry.baseCurrent, entry.baseLimit)}`)
+  if (entry.freeTrialLimit) parts.push(`Trial ${pair(entry.freeTrialCurrent, entry.freeTrialLimit)}`)
+  if (entry.bonusLimit) parts.push(`Bonus ${pair(entry.bonusCurrent, entry.bonusLimit)}`)
   return parts.join(' · ') || '—'
 }
 
@@ -205,14 +205,14 @@ async function exportXlsx(): Promise<void> {
   if (!rows.value.length || exporting.value) return
   const decimals = precision.value ? 2 : 0
   const sheet: XlsxSheet = {
-    name: '积分变化',
+    name: 'Credit history',
     columns: [
-      { title: '时间', width: 21, format: 'datetime' },
-      { title: '已用积分', width: 13, format: 'number', decimals },
-      { title: '总额度', width: 13, format: 'number', decimals },
-      { title: '变化', width: 11, format: 'number', decimals },
-      { title: '占比', width: 10, format: 'percent', decimals: 2 },
-      { title: '额度构成', width: 46 }
+      { title: 'Time', width: 21, format: 'datetime' },
+      { title: 'Credits used', width: 13, format: 'number', decimals },
+      { title: 'Total credits', width: 13, format: 'number', decimals },
+      { title: 'Change', width: 11, format: 'number', decimals },
+      { title: 'Share', width: 10, format: 'percent', decimals: 2 },
+      { title: 'Credit breakdown', width: 46 }
     ],
     rows: rows.value.map((entry) => [
       entry.at,
@@ -227,8 +227,8 @@ async function exportXlsx(): Promise<void> {
   exporting.value = true
   try {
     const res = await window.api.exportToXlsx(sheet, exportFilename())
-    if (!res.success) return void message.error(res.error || '导出失败')
-    if (res.data?.saved) message.success(`已导出 ${sheet.rows.length} 条记录`)
+    if (!res.success) return void message.error(res.error || 'Export failed')
+    if (res.data?.saved) message.success(`Exported usage records (${sheet.rows.length})`)
   } finally {
     exporting.value = false
   }
@@ -255,8 +255,7 @@ async function exportXlsx(): Promise<void> {
   >
     <template #title>
       <span class="title">
-        <LineChartOutlined />
-        积分变化
+        Credit history
         <a-tag style="margin: 0">{{ subjectInfo?.label }}</a-tag>
       </span>
     </template>
@@ -265,23 +264,23 @@ async function exportXlsx(): Promise<void> {
       <div class="summary">
         <template v-if="summary">
           <span>
-            共 <strong>{{ summary.count }}</strong> 条记录
+            <strong>{{ summary.count }}</strong> records
           </span>
           <span class="muted">
-            {{ formatDateTime(summary.from) }} 起
+            Since {{ formatDateTime(summary.from) }}
           </span>
           <span>
-            期间累计消耗
+            Credits used in this period
             <strong :style="{ color: lineColor }">{{ formatCredits(summary.consumed, precision) }}</strong>
           </span>
           <span class="muted">
-            最新 {{ formatCreditsPair(summary.current, summary.limit, precision) }}
+            Latest {{ formatCreditsPair(summary.current, summary.limit, precision) }}
           </span>
         </template>
-        <span v-else class="muted">还没有记录，刷新一次用量后就会开始累积</span>
+        <span v-else class="muted">No records yet. Refresh usage to start recording.</span>
       </div>
       <a-space>
-        <a-tooltip title="导出为 Excel 表格">
+        <a-tooltip title="Export to Excel">
           <a-button
             size="small"
             :loading="exporting"
@@ -291,15 +290,15 @@ async function exportXlsx(): Promise<void> {
             <template #icon><UploadOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="重新读取日志">
+        <a-tooltip title="Reload history">
           <a-button size="small" :loading="loading" @click="load">
             <template #icon><SyncOutlined /></template>
           </a-button>
         </a-tooltip>
         <a-popconfirm
-          :title="`清空该${subjectInfo?.noun || '主体'}的全部积分日志？`"
-          ok-text="清空"
-          cancel-text="取消"
+          :title="`Clear all credit history for this ${subjectInfo?.noun || 'credential'}?`"
+          ok-text="Clear"
+          cancel-text="Cancel"
           @confirm="clearHistory"
         >
           <a-button size="small" danger :disabled="!entries.length">
@@ -375,17 +374,17 @@ async function exportXlsx(): Promise<void> {
 
       <div v-else class="chart-empty muted">
         <LineChartOutlined />
-        暂无积分变化记录
+        No credit history yet
       </div>
 
       <div v-if="hoverPoint" class="tooltip" :style="tooltipStyle">
         <div class="tooltip-time">{{ formatDateTime(hoverPoint.entry.at) }}</div>
         <div>
-          已用 <strong>{{ formatCredits(hoverPoint.entry.current, precision) }}</strong>
+          Used <strong>{{ formatCredits(hoverPoint.entry.current, precision) }}</strong>
           / {{ formatCredits(hoverPoint.entry.limit, precision) }}
         </div>
         <div>
-          变化
+          Change
           <strong :class="hoverPoint.entry.delta > 0 ? 'up' : hoverPoint.entry.delta < 0 ? 'down' : ''">
             {{ deltaText(hoverPoint.entry.delta) }}
           </strong>

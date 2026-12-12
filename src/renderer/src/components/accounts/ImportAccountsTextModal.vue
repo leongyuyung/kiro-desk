@@ -34,12 +34,12 @@ const failedItems = ref<AccountImportItem[]>([])
 /** 导出失败账号的进行态 */
 const exporting = ref(false)
 
-const placeholder = `支持以下任意一种格式：
+const placeholder = `Supported formats
 
-1) 卡密：邮箱----密码----RefreshToken----ClientId----ClientSecret----登录方式
-2) 精简 JSON 数组：[{ "email": "a@b.c", "refreshToken": "...", "provider": "BuilderId" }]
-3) 本应用导出的完整 JSON（含用量、订阅快照）
-4) CSV（带表头）/ TXT（邮箱,RefreshToken,昵称,登录方式）`
+1) Credential line: email----password----RefreshToken----ClientId----ClientSecret----provider
+2) Compact JSON array: [{ "email": "a@b.c", "refreshToken": "...", "provider": "BuilderId" }]
+3) Full JSON backup from this app, including usage and subscription snapshots
+4) CSV with a header, or TXT with email,RefreshToken,nickname,provider`
 
 /**
  * 解析结果只算一次：预览与提交共用同一个 computed 缓存。
@@ -67,7 +67,7 @@ const hiddenMessageCount = computed(() =>
 function copyLog(): void {
   const lines = result.value?.messages ?? []
   if (!lines.length) return
-  copyText(lines.join('\n'), `已复制 ${lines.length} 条日志`)
+  copyText(lines.join('\n'), `Copied log entries (${lines.length})`)
 }
 
 const importConcurrency = computed(
@@ -78,7 +78,7 @@ const importConcurrency = computed(
 const validationProgress = computed(() => {
   const task = accountsStore.tasks.import
   if (!importing.value || !task.running) return null
-  return `校验进度 ${task.done}/${task.total}`
+  return `Verifying ${task.done}/${task.total}`
 })
 
 watch(
@@ -98,7 +98,7 @@ function close(): void {
 
 async function submit(): Promise<void> {
   const data = parsed.value
-  if (!data) return void message.warning('请先粘贴要导入的内容')
+  if (!data) return void message.warning('Paste the content you want to import')
 
   importing.value = true
   try {
@@ -107,21 +107,21 @@ async function submit(): Promise<void> {
       const res = accountsStore.importFullData(data.fullData)
       result.value = res
       failedItems.value = []
-      message.success(`恢复完成：新增 ${res.success}，跳过 ${res.skipped}`)
+      message.success(`Backup restored. Added ${res.success}, skipped ${res.skipped}`)
       if (!res.failed) close()
       return
     }
 
     if (data.items.length === 0) {
-      return void message.error('没有解析出有效凭证，请检查格式')
+      return void message.error('No valid credentials found. Check the format.')
     }
     const res = await accountsStore.importItems(data.items)
     result.value = res
     failedItems.value = res.failedItems ?? []
     if (res.success) {
-      message.success(`导入完成：成功 ${res.success}，跳过 ${res.skipped}，失败 ${res.failed}`)
+      message.success(`Import complete. Added ${res.success}, skipped ${res.skipped}, failed ${res.failed}`)
     } else {
-      message.warning(`没有成功导入的账号（跳过 ${res.skipped}，失败 ${res.failed}）`)
+      message.warning(`No accounts imported. Skipped ${res.skipped}, failed ${res.failed}`)
     }
     // 全部处理成功则直接关闭；有失败时保留弹窗，方便查看导入日志与重试
     if (res.success && !res.failed) close()
@@ -143,14 +143,14 @@ async function retryFailed(): Promise<void> {
     // 失败数以本轮为准（重试成功的要从失败里扣掉）
     base.failed = base.failed - retryList.length + single.failed
     base.messages.push(
-      `【重试 ${retryList.length} 个失败账号】成功 ${single.success}，跳过 ${single.skipped}，失败 ${single.failed}`,
+      `Retried ${retryList.length}. Added ${single.success}, skipped ${single.skipped}, failed ${single.failed}`,
       ...single.messages.map((line) => `  ${line}`)
     )
     result.value = { ...base }
     failedItems.value = single.failedItems ?? []
-    const summary = `成功 ${single.success}，跳过 ${single.skipped}，失败 ${single.failed}`
-    if (single.success) message.success(`重试完成：${summary}`)
-    else message.warning(`重试没有新增成功（${summary}）`)
+    const summary = `Added ${single.success}, skipped ${single.skipped}, failed ${single.failed}`
+    if (single.success) message.success(`Retry complete. ${summary}`)
+    else message.warning(`No accounts added on retry. ${summary}`)
   } finally {
     importing.value = false
   }
@@ -163,9 +163,9 @@ async function exportFailed(): Promise<void> {
   try {
     const content = buildImportItemsJson(failedItems.value)
     const res = await window.api.exportToFile(content, failedItemsFilename(failedItems.value.length))
-    if (!res.success) return void message.error(res.error || '导出失败')
+    if (!res.success) return void message.error(res.error || 'Export failed')
     if (!res.data?.saved) return
-    message.success(`已导出 ${failedItems.value.length} 个失败账号`)
+    message.success(`Exported failed accounts (${failedItems.value.length})`)
   } finally {
     exporting.value = false
   }
@@ -185,17 +185,17 @@ async function exportFailed(): Promise<void> {
     <template #title>
       <span class="modal-title">
         <CodeOutlined />
-        粘贴文本导入账号
+        Import accounts from text
       </span>
     </template>
 
     <a-textarea v-model:value="text" :rows="12" :placeholder="placeholder" />
 
     <div v-if="preview" style="margin-top: 10px">
-      <a-tag color="blue">识别为 {{ preview.kind }}</a-tag>
-      <span class="muted">共 {{ preview.count }} 条</span>
+      <a-tag color="blue">{{ preview.kind === '完整备份' ? 'Full backup' : 'Credentials' }}</a-tag>
+      <span class="muted">{{ preview.count }} entries</span>
       <span v-if="preview.kind === '凭证条目'" class="muted">
-        · 导入时会联网校验并拉取用量，并发 {{ importConcurrency }}（可在设置里调整）
+        The app verifies credentials and retrieves usage. Concurrent checks: {{ importConcurrency }}. Adjust in Settings.
       </span>
     </div>
 
@@ -210,38 +210,38 @@ async function exportFailed(): Promise<void> {
     <template v-if="result?.messages.length">
       <a-divider style="margin: 14px 0 10px" />
       <div class="log-head">
-        <span class="section-title">导入日志</span>
+        <span class="section-title">Import log</span>
         <!-- 复制的是全部日志，不只是界面上截断显示的那 200 条 -->
         <a-button type="text" size="small" @click="copyLog">
           <template #icon><CopyOutlined /></template>
-          复制全部
+          Copy log
         </a-button>
       </div>
       <div class="token-box mono" style="max-height: 140px">
         <div v-for="(line, i) in visibleMessages" :key="i">{{ line }}</div>
         <div v-if="hiddenMessageCount" class="muted">
-          … 另有 {{ hiddenMessageCount }} 条未显示（避免一次渲染过多内容）
+          {{ hiddenMessageCount }} more entries. Copy the log to read them.
         </div>
       </div>
     </template>
 
     <div class="footer-bar">
       <a-space :size="8" wrap>
-        <a-button :disabled="importing" @click="close">关闭</a-button>
+        <a-button :disabled="importing" @click="close">Close</a-button>
         <a-dropdown v-if="failedItems.length" :disabled="importing || exporting">
           <a-button :loading="importing || exporting">
-            操作失败项（{{ failedItems.length }}）
+            Failed items ({{ failedItems.length }})
             <DownOutlined />
           </a-button>
           <template #overlay>
             <a-menu>
               <a-menu-item key="retry" @click="retryFailed">
                 <RedoOutlined />
-                重试失败
+                Retry failed items
               </a-menu-item>
               <a-menu-item key="export" @click="exportFailed">
                 <ExportOutlined />
-                导出失败 JSON
+                Export failed items as JSON
               </a-menu-item>
             </a-menu>
           </template>
@@ -249,7 +249,7 @@ async function exportFailed(): Promise<void> {
       </a-space>
       <a-button type="primary" :loading="importing" :disabled="!parsed" @click="submit">
         <template #icon><ImportOutlined /></template>
-        开始导入
+        Import
       </a-button>
     </div>
   </a-modal>

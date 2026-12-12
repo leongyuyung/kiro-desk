@@ -1,16 +1,13 @@
 <script setup lang="ts">
+import DeskPaneNav from '@/components/tools/DeskPaneNav.vue'
+import DeskToolGroup from '@/components/tools/DeskToolGroup.vue'
 import { computed, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import {
-  CheckCircleFilled,
-  ExclamationCircleFilled,
-  MinusCircleOutlined,
-  ReloadOutlined,
-  ThunderboltOutlined
-} from '@ant-design/icons-vue'
+import { ExclamationCircleFilled } from '@ant-design/icons-vue'
 import PathMenu from '@/components/common/PathMenu.vue'
 import { useSettingsStore } from '@/stores/settings'
 import MachineIdCard from '@/components/tools/MachineIdCard.vue'
+import ModelRetryCard from '@/components/tools/ModelRetryCard.vue'
 import KiroVersionCard from '@/components/tools/KiroVersionCard.vue'
 import OutboundDomainsCard from '@/components/tools/OutboundDomainsCard.vue'
 import NetworkCheckCard from '@/components/tools/NetworkCheckCard.vue'
@@ -27,7 +24,18 @@ const settingsStore = useSettingsStore()
 const savingRetry = ref(false)
 const savingStatuses = ref(false)
 /** 与主进程 keyGateway 的 RETRY_DELAY_MS 保持一致，仅用于文案展示 */
-const statusOptions = RETRYABLE_STATUS_OPTIONS
+const retryDisplay: Record<number, { label: string; desc: string }> = {
+  429: { label: 'Too many requests', desc: 'Kiro is rate limiting requests; waiting often helps.' },
+  500: { label: 'Internal server error', desc: 'A transient Kiro backend error may succeed on retry.' },
+  502: { label: 'Bad gateway', desc: 'A temporary upstream gateway error.' },
+  503: { label: 'Service unavailable', desc: 'The backend is busy or temporarily lacks capacity.' },
+  504: { label: 'Gateway timeout', desc: 'The upstream request timed out; retry may help.' },
+  408: { label: 'Request timeout', desc: 'The server did not receive the complete request in time.' },
+  402: { label: 'Quota exhausted', desc: 'Quota exhaustion requires a reset; only other 402 reasons can be retried.' },
+  403: { label: 'Access denied', desc: 'The key may be invalid, banned, or lack model access; retry is unlikely to help.' },
+  409: { label: 'Conflict', desc: 'A concurrency or state conflict; retry may occasionally help.' }
+}
+const statusOptions = RETRYABLE_STATUS_OPTIONS.map((option) => ({ ...option, ...retryDisplay[option.status] }))
 const maxAttempts = computed(() => settingsStore.settings.gatewayRetryMaxAttempts)
 const retryDelay = computed(() => settingsStore.settings.gatewayRetryDelayMs)
 const autoRetry = computed(() => settingsStore.settings.gatewayAutoRetryThrottle)
@@ -46,7 +54,7 @@ async function onAutoRetry(next: boolean): Promise<void> {
     if (next && !selectedStatuses.value.length) patch.gatewayRetryStatuses = recommendedStatuses
     await settingsStore.update(patch)
     message.success(
-      next ? '已开启：命中所选错误时网关会自动重试，不会更换 Key' : '已关闭：错误会直接透传给 Kiro IDE'
+      next ? 'Enabled: the gateway retries selected errors using the same key' : 'Disabled: errors pass through to Kiro IDE'
     )
   } finally {
     savingRetry.value = false
@@ -83,7 +91,7 @@ async function onRetryDelay(value: unknown): Promise<void> {
 
 async function resetStatuses(): Promise<void> {
   await settingsStore.update({ gatewayRetryStatuses: recommendedStatuses })
-  message.success('已恢复为推荐的状态码')
+  message.success('Recommended status codes restored')
 }
 
 const enabled = computed(() => status.value?.enabled === true)
@@ -99,7 +107,7 @@ async function refresh(): Promise<void> {
   loading.value = true
   try {
     const res = await window.api.getShellAutoApproveStatus()
-    if (!res.success || !res.data) return void message.error(res.error || '读取权限配置失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not read permission settings')
     status.value = res.data
   } finally {
     loading.value = false
@@ -118,9 +126,9 @@ async function recheck(): Promise<void> {
     const res = await window.api.getShellAutoApproveStatus()
     const wait = 1000 - (Date.now() - started)
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
-    if (!res.success || !res.data) return void message.error(res.error || '读取权限配置失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not read permission settings')
     status.value = res.data
-    message.success('已重新检测权限配置')
+    message.success('Permission settings checked')
   } finally {
     loading.value = false
   }
@@ -128,8 +136,8 @@ async function recheck(): Promise<void> {
 
 async function reveal(target: ShellAutoApproveTarget): Promise<void> {
   const res = await window.api.revealShellApproveTarget(target.kind)
-  if (!res.success) return void message.error(res.error || '打开目录失败')
-  if (!target.fileExists) message.info('该文件还不存在，已打开它所在的目录')
+  if (!res.success) return void message.error(res.error || 'Could not open folder')
+  if (!target.fileExists) message.info('The file does not exist yet; its folder was opened')
 }
 
 function onSwitch(next: boolean): void {
@@ -146,11 +154,11 @@ async function enable(): Promise<void> {
   busy.value = true
   try {
     const res = await window.api.enableShellAutoApprove()
-    if (!res.success || !res.data) return void message.error(res.error || '开启失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not enable')
     status.value = res.data
     confirmOpen.value = false
     // Kiro 实时读取设置并监听权限文件，两套机制都是热加载
-    message.success('已开启，Kiro 会立即生效，无需重启')
+    message.success('Enabled; Kiro applies changes immediately')
   } finally {
     busy.value = false
   }
@@ -161,10 +169,10 @@ async function disable(): Promise<void> {
   try {
     const restored = status.value?.hasBackup === true
     const res = await window.api.disableShellAutoApprove()
-    if (!res.success || !res.data) return void message.error(res.error || '关闭失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not disable')
     status.value = res.data
     message.success(
-      restored ? '已关闭并还原开启前的配置' : '已关闭，已移除本应用写入的放行项'
+      restored ? 'Disabled and previous settings restored' : 'Disabled and app-added permissions removed'
     )
   } finally {
     busy.value = false
@@ -172,41 +180,25 @@ async function disable(): Promise<void> {
 }
 
 onMounted(() => void refresh())
+const toolsPanes = [{ id: 'agent', label: 'Agent settings' }, { id: 'diagnostics', label: 'Diagnostics' }, { id: 'installation', label: 'Installation' }] as const
+const toolsPane = ref<string>('agent')
 </script>
 
 <template>
   <div class="tools-page">
-    <a-card class="tool-card" :bordered="false">
-      <div class="kal-tool-row">
-        <div class="kal-tool-main">
-          <div class="kal-tool-title">
-            <ThunderboltOutlined />
-            <strong>自动同意 AI 操作（命令 / 文件 / 网络）</strong>
-            <a-tag :color="enabled ? 'success' : partial ? 'warning' : 'default'">
-              {{ enabled ? '已开启' : partial ? '部分生效' : '未开启' }}
-            </a-tag>
-          </div>
-          <div class="kal-tool-desc">
-            开启后 Kiro 执行终端命令、读写文件、发起网络请求与网络搜索都不再逐条弹出确认框，直接放行。
-          </div>
-          <div class="kal-tool-hint">
-            Kiro 不同版本用了两套机制，本工具同时写入以覆盖两者：0.x 走 IDE 设置
-            <span class="mono">kiroAgent.trustedCommands</span>（加入通配项 <span class="mono">*</span>，
-            并临时清空优先级更高的 <span class="mono">commandDenylist</span>，仅对终端命令生效）；1.0+ 走
-            <span class="mono">permissions.yaml</span>（追加不带 match 的
-            <span class="mono">shell / fs_read / fs_write / web_fetch / web_search</span> allow 规则）。
-            你原有的配置会被完整备份，关闭开关即还原。
-          </div>
-        </div>
-        <a-switch
+    <DeskPaneNav v-model="toolsPane" :panes="toolsPanes" id-base="tools" label="Tools" />
+    <section v-show="toolsPane === 'agent'" id="tools-pane-agent" role="tabpanel" aria-labelledby="tools-tab-agent" tabindex="0" class="pane-content">
+      <ModelRetryCard />
+      <DeskToolGroup title="Automatic permissions">
+        <template #status>{{ enabled ? 'Enabled' : partial ? 'Partially active' : 'Disabled' }}</template>
+        <template #description>Allow commands, file operations, network requests, and searches without individual prompts.</template>
+        <template #actions><a-switch aria-label="Automatic permissions"
           :checked="enabled || partial"
           :loading="busy || loading"
           :disabled="!!blockedReason && !enabled && !partial"
           @change="(next: any) => onSwitch(!!next)"
-        />
-      </div>
-
-      <a-alert
+        /></template>
+        <a-alert
         v-if="blockedReason"
         class="tool-alert"
         type="warning"
@@ -218,7 +210,7 @@ onMounted(() => void refresh())
         class="tool-alert"
         type="warning"
         show-icon
-        message="存在优先级更高的拒绝规则，命令仍可能被拦下"
+        message="Higher-priority deny rules may still block commands"
         :description="status?.denyConflictReason"
       />
       <a-alert
@@ -226,66 +218,26 @@ onMounted(() => void refresh())
         class="tool-alert"
         type="info"
         show-icon
-        message="检测到你自己已配置了放行规则（shell、文件读写、网络请求与搜索均为不带 match 的 allow），这些操作本来就不会弹窗。这些规则不属于本应用，关闭开关时不会改动它们。"
+        message="Existing allow rules already permit these actions. They are not managed by this app and will not be changed when disabled."
       />
 
-      <div class="target-list">
-        <div v-for="item in targets" :key="item.kind" class="target-row">
-          <CheckCircleFilled v-if="item.applied" class="ok-icon" />
-          <MinusCircleOutlined v-else class="idle-icon" />
-          <div class="target-body">
-            <div class="target-label">
-              {{ item.label }}
-              <a-tag v-if="!item.writable" color="default">不可用</a-tag>
-              <a-tag v-else-if="item.applied" color="success">已生效</a-tag>
-              <a-tag v-else color="default">未写入</a-tag>
+      <div class="settings-targets">
+          <div v-for="item in targets" :key="item.kind" class="target">
+            <div class="target-title"><span>{{ item.kind === 'trustedCommands' ? 'Kiro IDE trusted commands' : 'Kiro Agent permissions' }}</span>
+              <span class="quiet-state">{{ !item.writable ? 'Unavailable' : item.applied ? 'Applied' : 'Not applied' }}</span>
             </div>
-            <div class="target-path">
-              <PathMenu :path="item.path" @reveal="reveal(item)" />
-            </div>
-            <div v-if="item.note" class="target-note">{{ item.note }}</div>
+            <PathMenu :path="item.path" @reveal="reveal(item)" />
+            <p v-if="item.note" class="setting-note">{{ item.note }}</p>
           </div>
         </div>
-      </div>
-
-      <div class="tool-meta">
-        <span class="muted">修改后 Kiro 立即生效，无需重启</span>
-        <span class="spacer" />
-        <a-button size="small" :loading="loading" @click="recheck">
-          <template #icon><ReloadOutlined /></template>
-          重新检测
-        </a-button>
-      </div>
-    </a-card>
-
-    <a-card class="tool-card" :bordered="false">
-      <div class="kal-tool-row">
-        <div class="kal-tool-main">
-          <div class="kal-tool-title">
-            <ThunderboltOutlined />
-            <strong>网关错误自动续接</strong>
-            <a-tag :color="autoRetry ? 'success' : 'default'">
-              {{ autoRetry ? '已开启' : '未开启' }}
-            </a-tag>
-          </div>
-          <div class="kal-tool-desc">
-            开启后 API Key 网关遇到 Kiro 限流会自己等待并重发，对话不会中断，无需手动点继续。
-          </div>
-          <div class="kal-tool-hint">
-            Kiro 风控限流时会返回
-            <span class="mono">Too many requests, please wait before trying again</span>，
-            IDE 收到后就中断当前回答。网关在把响应交给 IDE 之前拦下这类错误，用
-            <strong>同一个 API Key</strong> 重发，<strong>不会替换成别的 Key</strong>，
-            额度消耗仍然记在当前 Key 上。本周期额度已用尽的情况不会重试，会直接透传让你及时发现。
-          </div>
-        </div>
-        <a-switch :checked="autoRetry" :loading="savingRetry" @change="(v: any) => onAutoRetry(!!v)" />
-      </div>
-
-      <div class="retry-picker" :class="{ disabled: !autoRetry }">
-        <div class="picker-title">
-          <span>最多重试</span>
-          <a-input-number
+        <p class="setting-note">On Kiro 0.x, this adds a wildcard to <code>kiroAgent.trustedCommands</code> and temporarily clears the higher-priority <code>commandDenylist</code>. On 1.0 and later, this grants shell, file, network, and search permissions in <code>permissions.yaml</code>. Original settings are backed up and restored when disabled.</p>
+        <div class="settings-foot"><span>Changes apply immediately.</span><a-button size="small" :loading="loading" @click="recheck">Check again</a-button></div>
+      </DeskToolGroup>
+      <DeskToolGroup title="Automatic gateway retry">
+        <template #status>{{ autoRetry ? 'Enabled' : 'Disabled' }}</template>
+        <template #description>Retry selected gateway errors with the current API key. Exhausted quota errors pass through immediately.</template>
+        <template #actions><a-switch aria-label="Automatic gateway retry" :checked="autoRetry" :loading="savingRetry" @change="(v: any) => onAutoRetry(!!v)" /></template>
+        <div class="setting-line"><label for="gateway-max-attempts" class="setting-name">Maximum retries</label><div class="setting-controls"><a-input-number id="gateway-max-attempts"
             :value="maxAttempts"
             :min="1"
             :max="100"
@@ -294,11 +246,8 @@ onMounted(() => void refresh())
             style="width: 82px"
             :disabled="!autoRetry"
             @change="(v: any) => onMaxAttempts(v)"
-          />
-          <span class="muted">次</span>
-          <a-divider type="vertical" style="margin: 0 4px" />
-          <span>间隔</span>
-          <a-input-number
+          /></div></div>
+        <div class="setting-line"><label for="gateway-retry-interval" class="setting-name">Retry interval</label><div class="setting-controls"><a-input-number id="gateway-retry-interval"
             :value="retryDelay"
             :min="0"
             :max="60000"
@@ -307,51 +256,27 @@ onMounted(() => void refresh())
             style="width: 96px"
             :disabled="!autoRetry"
             @change="(v: any) => onRetryDelay(v)"
-          />
-          <span class="muted">ms</span>
-          <span class="spacer" />
-          <a-button type="link" size="small" :disabled="!autoRetry" @click="resetStatuses">
-            恢复推荐
-          </a-button>
+          /><span>ms</span></div></div>
+        <div class="setting-line"><span class="setting-name" id="gateway-errors-label">Retry on these errors</span>
+          <div role="group" aria-labelledby="gateway-errors-label">
+            <div class="error-list">
+              <div class="error-row" v-for="opt in statusOptions" :key="opt.status">
+              <label :title="opt.desc"><input type="checkbox" :checked="selectedStatuses.includes(opt.status)" :disabled="!autoRetry || savingStatuses" @change="toggleStatus(opt.status)" /><code>{{ opt.status }}</code><span>{{ opt.label }}</span></label>
+            </div>
+            </div>
+            <div class="settings-foot error-footer"><span>{{ selectedStatuses.length }} selected</span><a-button type="link" size="small" :disabled="!autoRetry" @click="resetStatuses">Restore recommended</a-button></div>
+          </div>
         </div>
-
-        <div class="picker-title">
-          <span>遇到哪些错误时自动重试</span>
-          <span class="muted">已选 {{ selectedStatuses.length }} 项</span>
-        </div>
-        <div class="chips">
-          <button
-            v-for="opt in statusOptions"
-            :key="opt.status"
-            type="button"
-            class="chip"
-            :class="{ on: selectedStatuses.includes(opt.status) }"
-            :disabled="!autoRetry || savingStatuses"
-            :title="opt.desc"
-            @click="toggleStatus(opt.status)"
-          >
-            <span class="chip-text">
-              <span class="chip-code mono">{{ opt.status }}</span>
-              <span class="chip-label">{{ opt.label }}</span>
-            </span>
-            <CheckCircleFilled
-              class="chip-check"
-              :class="{ hidden: !selectedStatuses.includes(opt.status) }"
-            />
-          </button>
-        </div>
-      </div>
-
-    </a-card>
-
-    <MachineIdCard />
-
-    <KiroVersionCard />
-
-    <OutboundDomainsCard />
-
-    <NetworkCheckCard />
-
+      </DeskToolGroup>
+    </section>
+    <section v-show="toolsPane === 'diagnostics'" id="tools-pane-diagnostics" role="tabpanel" aria-labelledby="tools-tab-diagnostics" tabindex="0" class="pane-content">
+      <NetworkCheckCard />
+      <OutboundDomainsCard />
+    </section>
+    <section v-show="toolsPane === 'installation'" id="tools-pane-installation" role="tabpanel" aria-labelledby="tools-tab-installation" tabindex="0" class="pane-content">
+      <KiroVersionCard />
+      <MachineIdCard />
+    </section>
     <a-modal
       :open="confirmOpen"
       :width="560"
@@ -363,38 +288,38 @@ onMounted(() => void refresh())
       <template #title>
         <span class="modal-title">
           <ExclamationCircleFilled style="color: #faad14" />
-          开启前请确认风险
+          Review the risks before enabling
         </span>
       </template>
 
       <p class="modal-lead">
-        开启后，Kiro 执行终端命令、读写文件、发起网络请求与网络搜索都不再需要你逐条确认。
+        Kiro will run terminal commands, access files, and make network requests and searches without individual confirmation.
       </p>
 
       <a-alert
         type="error"
         show-icon
         style="margin-bottom: 14px"
-        message="这等于把终端、文件系统和网络访问都交给 AI"
-        description="包括 rm -rf、del、Remove-Item 等破坏性命令，以及任意文件的读写、任意网址的请求都会直接执行，并且开启期间会临时清空你的命令拒绝名单。若 AI 被网页等外部内容里的指令误导，也没有人工关卡。"
+        message="This grants AI access to the terminal, files, and network"
+        description="Destructive commands such as rm -rf, del, and Remove-Item, file access, and network requests can run without review. Your command denylist is temporarily cleared. Instructions from external content may also influence the AI."
       />
 
       <ul class="modal-points">
         <li>
-          写入 Kiro IDE 设置的 <span class="mono">kiroAgent.trustedCommands</span> 与
-          <span class="mono">~/.kiro/settings/permissions.yaml</span>（放行 shell、文件读写、网络请求与搜索），
-          均为追加方式，你原有条目保持不变。
+          Updates Kiro IDE settings <span class="mono">kiroAgent.trustedCommands</span> and
+          <span class="mono">~/.kiro/settings/permissions.yaml</span> (allowing shell, file access, network requests and searches);
+          existing entries are retained.
         </li>
-        <li>开启前的原值会被完整备份，关闭开关时原样还原（原本没有的键或文件会被删除）。</li>
-        <li>Kiro 实时读取设置并监听权限文件，<strong>无需重启</strong>。</li>
-        <li>建议只在自己信任的项目里临时开启，用完及时关闭。</li>
+        <li>Original settings are backed up and restored when disabled; newly created keys or files are removed.</li>
+        <li>Kiro reads settings and permissions live; <strong>no restart is required</strong>.</li>
+        <li>Use only in trusted projects and disable when finished.</li>
       </ul>
 
       <template #footer>
-        <a-button :disabled="busy" @click="confirmOpen = false">取消</a-button>
+        <a-button :disabled="busy" @click="confirmOpen = false">Cancel</a-button>
         <a-button type="primary" danger :loading="busy" @click="enable">
-          <template #icon><CheckCircleFilled /></template>
-          我已了解风险，仍要开启
+
+          Enable with these risks
         </a-button>
       </template>
     </a-modal>
@@ -402,65 +327,23 @@ onMounted(() => void refresh())
 </template>
 
 <style scoped>
-.tools-page { display: flex; flex-direction: column; gap: 16px; }
-/* 无边框 a-card 默认带一层阴影，这里去掉，只保留描边 */
-.tool-card { border: 1px solid var(--kal-border); box-shadow: none; }
-/* 标题区（.kal-tool-row / -main / -title / -desc / -hint）与其它工具卡共用，在 assets/styles.css */
-.tool-alert { margin-top: 14px; }
-
-/* 状态码选择：紧凑的圆角块，两行（代码 + 标题），选中高亮紫色 */
-.retry-picker { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--kal-border); }
-.retry-picker.disabled { opacity: 0.55; }
-.picker-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.picker-title .muted { font-weight: 400; font-size: 12px; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
-/* 数字与标题左对齐成一列，勾选图标贴在右侧，不挤压文字 */
-.chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--kal-border);
-  border-radius: 10px;
-  background: var(--kal-block-bg);
-  color: inherit;
-  cursor: pointer;
-  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
-}
-.chip:hover:not(:disabled) { border-color: var(--kal-primary); }
-.chip:disabled { cursor: not-allowed; }
-.chip-text { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
-.chip-code { font-size: 16px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.chip-label { font-size: 11px; line-height: 1.3; color: var(--kal-muted); }
-/* 图标始终占位，未选中时只是隐藏：否则点击后整块宽度会变，一排 chip 跟着抖 */
-.chip-check { flex: 0 0 auto; font-size: 14px; color: var(--kal-primary); }
-.chip-check.hidden { visibility: hidden; }
-/* 选中态：紫色描边 + 淡紫底，文字跟着变主色 */
-.chip.on {
-  border-color: var(--kal-primary);
-  background: color-mix(in srgb, var(--kal-primary) 12%, transparent);
-  color: var(--kal-primary);
-}
-.chip.on .chip-label { color: var(--kal-primary); }
-.target-list { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--kal-border); }
-.target-row { display: flex; align-items: flex-start; gap: 10px; }
-.ok-icon { margin-top: 3px; color: #52c41a; }
-.idle-icon { margin-top: 3px; color: var(--kal-muted); }
-.target-body { flex: 1 1 auto; min-width: 0; }
-.target-label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-/* 路径完整展示，不做省略：窄窗口下允许整体换行，按钮跟着走 */
-.target-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; margin-top: 2px; font-size: 12px; color: var(--kal-muted); }
-.target-note { margin-top: 2px; font-size: 12px; color: #d48806; }
-.target-path :deep(.ant-btn-link) { flex: 0 0 auto; padding: 0 4px; height: 20px; font-size: 12px; }
-.tool-meta { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--kal-border); font-size: 12px; }
-.spacer { flex: 1 1 auto; }
+.tools-page { width: 100%; min-width: 0; container: tools-page / inline-size; color: var(--desk-text); }
+.pane-content { min-width: 0; }
+.pane-content:focus-visible { outline: 2px solid var(--desk-accent); outline-offset: 3px; }
+.tool-alert { margin-top: 12px; }
+.settings-targets { margin-top: 16px; }
+.target { padding: 12px 0; border-top: 1px solid var(--desk-line); }
+.target-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 3px; color: var(--desk-text); font-size: 13px; font-weight: 550; }
+.target :deep(.path-menu) { color: var(--desk-secondary); font-size: 12.5px; overflow-wrap: anywhere; }
+.settings-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; color: var(--desk-muted); font-size: 12px; }
+.error-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; max-width: 680px; }
+@container tools-page (max-width: 760px) { .error-list { grid-template-columns: 1fr; } }
+.error-row { min-height: 32px; display: flex; align-items: center; }
+.error-row label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 12px; cursor: pointer; }
+.error-row input { accent-color: var(--desk-accent); width: 15px; height: 15px; margin: 0; }
+.error-row label:has(input:disabled) { color: var(--desk-muted); cursor: default; }
+.error-row code { min-width: 3ch; }
+.error-footer { margin-top: 4px; }
 .modal-title { display: inline-flex; align-items: center; gap: 8px; }
 .modal-lead { margin: 0 0 12px; }
 .modal-points { margin: 0; padding-left: 20px; color: var(--kal-muted); font-size: 12.5px; line-height: 1.9; }

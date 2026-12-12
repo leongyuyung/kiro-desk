@@ -1,220 +1,189 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { APP_RELEASES_URL, APP_REPOSITORY_URL } from '@shared/appIdentity'
 import type { UpdateCheckResult, UpdateProgress } from '@shared/types'
 
-const CACHE_KEY = 'kal:update-check:v1'
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000
-
-interface UpdateCache {
-  checkedAt: number
-  result: UpdateCheckResult
-}
+const CACHE_KEY = 'kiro-desk:update-check:v2'
+const CANCELED_KEY = 'kiro-desk:update-download-canceled:v1'
+const CHECK_INTERVAL = 6 * 60 * 60 * 1000
 
 function validResult(value: unknown): value is UpdateCheckResult {
   if (!value || typeof value !== 'object') return false
-  const item = value as Record<string, unknown>
-  return (
-    typeof item.current === 'string'
-    && typeof item.latest === 'string'
-    && typeof item.hasUpdate === 'boolean'
-    && typeof item.releaseUrl === 'string'
-    && typeof item.name === 'string'
-    && typeof item.notes === 'string'
-    && typeof item.publishedAt === 'string'
-  )
+  const item = value as UpdateCheckResult
+  if (typeof item.current !== 'string' || typeof item.latest !== 'string' ||
+    !/^\d+\.\d+\.\d+(?:-[\da-z.-]+)?(?:\+[\da-z.-]+)?$/i.test(item.latest) ||
+    typeof item.hasUpdate !== 'boolean' || item.releaseUrl !== APP_RELEASES_URL ||
+    typeof item.name !== 'string' || typeof item.notes !== 'string' || typeof item.publishedAt !== 'string') return false
+  if (!item.asset) return true
+  return typeof item.asset.name === 'string' && Number.isSafeInteger(item.asset.size) && item.asset.size > 0 &&
+    /^[0-9a-f]{64}$/i.test(item.asset.sha256) &&
+    typeof item.asset.url === 'string' && item.asset.url.startsWith(`${APP_REPOSITORY_URL}/releases/download/`)
 }
-
-function readCache(currentVersion: string): UpdateCache | null {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null') as Partial<UpdateCache> | null
-    if (!parsed || typeof parsed.checkedAt !== 'number' || !validResult(parsed.result)) return null
-    if (parsed.result.current !== currentVersion) return null
-    return { checkedAt: parsed.checkedAt, result: parsed.result }
-  } catch {
-    return null
-  }
-}
-
-/**
- * 用户关掉过「发现新版本」弹窗的版本号。
- * 启动时只对没关过的新版本自动弹一次；关掉后同一版本不再自动弹，
- * 想再看可以点侧栏 / 顶栏的「新版本」角标，或在关于页手动检查更新。出了更新的版本会重新弹。
- */
-const DISMISSED_KEY = 'kal:update-dismissed:v1'
-
-function readDismissed(): string {
-  try {
-    return localStorage.getItem(DISMISSED_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-function writeDismissed(version: string): void {
-  try {
-    localStorage.setItem(DISMISSED_KEY, version)
-  } catch {
-    // 写不进去最多就是下次启动再弹一次
-  }
-}
-
-function writeCache(result: UpdateCheckResult): void {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ checkedAt: Date.now(), result }))
-  } catch {
-    // localStorage 不可写时仍保留本次会话内的检查结果。
-  }
-}
-
+const readCanceled = (): string => { try { return localStorage.getItem(CANCELED_KEY) ?? '' } catch { return '' } }
+function rememberCanceled(version: string): void { try { localStorage.setItem(CANCELED_KEY, version) } catch { /* session state still applies */ } }
 
 export const useUpdateStore = defineStore('update', () => {
   const result = ref<UpdateCheckResult | null>(null)
   const checking = ref(false)
+  const error = ref('')
   const modalOpen = ref(false)
-  /** 本次运行是否已做过启动检查；只在内部判断，不必是响应式状态 */
-  let initialized = false
-  let request: Promise<{ data?: UpdateCheckResult; error?: string }> | null = null
-
+  const overlayOpen = ref(false)
+  const progress = ref<UpdateProgress | null>(null)
+  const installing = ref(false)
   const hasUpdate = computed(() => result.value?.hasUpdate === true)
+  const phase = computed(() => installing.value ? 'installing' : progress.value?.phase ?? 'idle')
+  const busy = computed(() => ['downloading', 'verifying', 'installing'].includes(phase.value))
+  const ready = computed(() => hasUpdate.value && phase.value === 'ready' && progress.value?.version === result.value?.latest)
+  let initialized = false
+  let current = ''
+  let checkedAt = 0
+  let attemptedAt = 0
+  let generation = 0
+  let timer: ReturnType<typeof setInterval> | undefined
+  let unsubscribe: (() => void) | undefined
+  let request: Promise<{ data?: UpdateCheckResult; error?: string }> | undefined
+  let downloadRequest: Promise<void> | undefined
+  const attempted = new Set<string>()
+  let canceledVersion = readCanceled()
 
+  function listen(): void {
+    if (unsubscribe) return
+    unsubscribe = window.api.onUpdateProgress(next => { progress.value = next })
+  }
   async function fetchLatest(): Promise<{ data?: UpdateCheckResult; error?: string }> {
     if (request) return request
     checking.value = true
+    error.value = ''
+    const activeGeneration = generation
+    attemptedAt = Date.now()
     request = (async () => {
       try {
         const response = await window.api.checkUpdate()
-        if (!response.success || !response.data) {
-          return { error: response.error || '检查更新失败，请稍后再试' }
+        if (activeGeneration !== generation) return { error: 'Update check stopped.' }
+        if (!response.success || !validResult(response.data) || (current && response.data.current !== current)) {
+          error.value = response.error || 'Could not verify the update response. Try again later.'
+          return { error: error.value }
         }
         result.value = response.data
-        writeCache(response.data)
+        checkedAt = Date.now()
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify({ checkedAt, result: response.data })) } catch { /* optional cache */ }
         return { data: response.data }
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : '检查更新失败，请稍后再试' }
-      } finally {
-        checking.value = false
-        request = null
-      }
+      } catch (failure) {
+        if (activeGeneration !== generation) return { error: 'Update check stopped.' }
+        error.value = failure instanceof Error ? failure.message : 'Could not check for updates.'
+        return { error: error.value }
+      } finally { if (activeGeneration === generation) { checking.value = false; request = undefined } }
     })()
     return request
   }
 
-  /** 启动时是否自动弹窗：有新版本，且用户没关过这个版本的弹窗 */
-  function shouldAutoOpen(data?: UpdateCheckResult | null): boolean {
-    return data?.hasUpdate === true && readDismissed() !== data.latest
+  async function startUpdate(background = false): Promise<void> {
+    const release = result.value
+    if (!release?.hasUpdate || !release.asset || busy.value || downloadRequest) return
+    if (ready.value) { if (!background) modalOpen.value = true; return }
+    if (!background) { canceledVersion = ''; rememberCanceled(''); modalOpen.value = true }
+    listen()
+    const version = release.latest
+    const activeGeneration = generation
+    attempted.add(`${version}:${release.asset.sha256}`)
+    progress.value = { phase: 'downloading', version, fileName: release.asset.name,
+      received: 0, total: release.asset.size, speed: 0 }
+    downloadRequest = (async () => {
+      try {
+        const response = await window.api.downloadUpdate(version)
+        if (activeGeneration !== generation) return
+        if (response.success && response.data) progress.value = response.data
+        else progress.value = { ...progress.value!, phase: 'error', error: response.error || 'Download failed. Try again.' }
+      } catch (failure) {
+        if (activeGeneration !== generation) return
+        progress.value = { ...progress.value!, phase: 'error', error: failure instanceof Error ? failure.message : 'Download failed.' }
+      } finally {
+        if (activeGeneration === generation) {
+          downloadRequest = undefined
+          if (result.value?.latest !== version) void downloadAutomatically()
+        }
+      }
+    })()
+    return downloadRequest
+  }
+  async function downloadAutomatically(): Promise<void> {
+    const release = result.value
+    if (!release?.hasUpdate || !release.asset || canceledVersion === release.latest ||
+      attempted.has(`${release.latest}:${release.asset.sha256}`)) return
+    await startUpdate(true)
+  }
+  async function checkInBackground(): Promise<void> {
+    const activeGeneration = generation
+    const response = await fetchLatest()
+    if (activeGeneration === generation && response.data) void downloadAutomatically()
+  }
+  const onFocus = (): void => {
+    if (Date.now() - checkedAt >= CHECK_INTERVAL && Date.now() - attemptedAt >= 5 * 60 * 1000) void checkInBackground()
   }
 
   async function initialize(currentVersion: string): Promise<void> {
     if (initialized || !currentVersion) return
     initialized = true
-    const cache = readCache(currentVersion)
-    if (cache) {
-      result.value = cache.result
-      if (Date.now() - cache.checkedAt < CACHE_TTL_MS) {
-        if (shouldAutoOpen(cache.result)) modalOpen.value = true
-        return
+    current = currentVersion
+    listen()
+    timer = setInterval(() => void checkInBackground(), CHECK_INTERVAL)
+    window.addEventListener?.('focus', onFocus)
+    let cached = false
+    try {
+      const saved = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null')
+      if (saved && validResult(saved.result) && saved.result.current === current &&
+        Number.isFinite(saved.checkedAt) && saved.checkedAt <= Date.now() && Date.now() - saved.checkedAt < CHECK_INTERVAL) {
+        result.value = saved.result
+        checkedAt = saved.checkedAt
+        cached = true
       }
-    }
-    const response = await fetchLatest()
-    modalOpen.value = shouldAutoOpen(response.data)
+    } catch { /* stale caches are ignored */ }
+    if (cached) void downloadAutomatically()
+    else await checkInBackground()
   }
-
   async function checkNow(): Promise<{ data?: UpdateCheckResult; error?: string }> {
     const response = await fetchLatest()
-    if (response.data) modalOpen.value = response.data.hasUpdate
+    if (response.data?.hasUpdate) { modalOpen.value = true; void downloadAutomatically() }
     return response
   }
-
-  function showModal(): void {
-    if (result.value?.hasUpdate) modalOpen.value = true
-  }
-
-  function closeModal(): void {
-    // 下载或安装进行中不允许关掉，避免进度蒙层没了、下载还在后台跑
-    if (busy.value) return
-    modalOpen.value = false
-    // 关过就记下这个版本，之后启动不再自动弹；手动检查、点角标仍能打开
-    if (result.value?.hasUpdate) writeDismissed(result.value.latest)
-  }
-
-  // ============ 应用内更新 ============
-  const progress = ref<UpdateProgress | null>(null)
-  /** 蒙层是否显示：点了「开始更新」到下载结束（成功等安装 / 失败等重试）都显示，取消后收起 */
-  const overlayOpen = ref(false)
-  let unsubscribe: (() => void) | null = null
-
-  const phase = computed(() => progress.value?.phase ?? 'idle')
-  /** 下载、校验、安装中：这时弹窗与蒙层都不能被关掉 */
-  const busy = computed(() =>
-    phase.value === 'downloading' || phase.value === 'verifying' || phase.value === 'installing'
-  )
-
-  function listen(): void {
-    if (unsubscribe) return
-    unsubscribe = window.api.onUpdateProgress((next) => {
-      progress.value = next
-      if (next.phase === 'canceled') overlayOpen.value = false
-    })
-  }
-
-  async function startUpdate(): Promise<void> {
-    const version = result.value?.latest
-    if (!version || busy.value) return
-    listen()
-    overlayOpen.value = true
-    progress.value = {
-      phase: 'downloading',
-      version,
-      fileName: result.value?.asset?.name ?? '',
-      received: 0,
-      total: result.value?.asset?.size ?? 0,
-      speed: 0
-    }
-    const res = await window.api.downloadUpdate(version)
-    if (res.success && res.data) progress.value = res.data
-    else progress.value = { ...progress.value, phase: 'error', error: res.error || '下载失败' }
-    if (progress.value?.phase === 'canceled') overlayOpen.value = false
-  }
-
+  function showModal(): void { if (hasUpdate.value) modalOpen.value = true }
+  function closeModal(): void { if (!installing.value && phase.value !== 'installing') modalOpen.value = false }
   async function cancelUpdate(): Promise<void> {
-    const res = await window.api.cancelUpdate()
-    if (!res.success) return
-    // 正在下载时主进程会推一条 canceled；已下好未安装的直接收起
-    if (res.data) progress.value = res.data
-    if (phase.value !== 'downloading' && phase.value !== 'verifying') overlayOpen.value = false
+    if (phase.value === 'installing') return
+    canceledVersion = progress.value?.version ?? result.value?.latest ?? ''
+    rememberCanceled(canceledVersion)
+    try {
+      const response = await window.api.cancelUpdate()
+      if (response.success && response.data) progress.value = response.data
+    } catch { /* preserve the visible download state if IPC fails */ }
   }
-
   async function installUpdate(): Promise<{ error?: string; quitting?: boolean }> {
-    const res = await window.api.installUpdate()
-    if (!res.success) return { error: res.error || '启动安装失败' }
-    return { quitting: res.data?.quitting === true }
+    if (!ready.value || !result.value) return { error: 'The latest update has not finished downloading.' }
+    if (installing.value) return { error: 'Installation is already being prepared.' }
+    installing.value = true
+    try {
+      const response = await window.api.installUpdate(result.value.latest)
+      if (!response.success) return { error: response.error || 'Could not start the installer.' }
+      if (response.data?.quitting && progress.value) progress.value = { ...progress.value, phase: 'installing' }
+      return { quitting: response.data?.quitting === true }
+    } catch (failure) { return { error: failure instanceof Error ? failure.message : 'Could not start the installer.' } }
+    finally { installing.value = false }
   }
-
-  /** 错误后收起蒙层，回到弹窗 */
-  function dismissOverlay(): void {
-    if (!busy.value) overlayOpen.value = false
+  function dismissOverlay(): void { overlayOpen.value = false }
+  function dispose(): void {
+    generation++
+    if (timer) clearInterval(timer)
+    timer = undefined
+    window.removeEventListener?.('focus', onFocus)
+    unsubscribe?.()
+    unsubscribe = undefined
+    initialized = false
+    request = undefined
+    downloadRequest = undefined
+    checking.value = false
   }
-
-  return {
-    result,
-    checking,
-    modalOpen,
-    hasUpdate,
-    initialize,
-    checkNow,
-    showModal,
-    closeModal,
-    progress,
-    phase,
-    busy,
-    overlayOpen,
-    startUpdate,
-    cancelUpdate,
-    installUpdate,
-    dismissOverlay
-  }
+  return { result, checking, error, modalOpen, hasUpdate, initialize, checkNow, checkInBackground,
+    showModal, closeModal, progress, phase, busy, ready, overlayOpen, startUpdate,
+    cancelUpdate, installUpdate, dismissOverlay, dispose }
 })
-
-if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useUpdateStore, import.meta.hot))
-}
+if (import.meta.hot) import.meta.hot.accept(acceptHMRUpdate(useUpdateStore, import.meta.hot))

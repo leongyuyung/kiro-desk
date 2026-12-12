@@ -3,7 +3,7 @@ export function smoothLinePath(points: ReadonlyArray<{ x: number; y: number }>):
   if (!points.length) return ''
   if (points.length === 1) return `M${points[0].x.toFixed(2)},${points[0].y.toFixed(2)}`
 
-  // 单调插值要求 x 严格递增；异常数据退回直线，避免生成无效控制点。
+  // 单调插值要求 x 严格递增；Error数据退回直线，避免生成无效控制点。
   if (points.some((point, index) => index > 0 && point.x <= points[index - 1].x)) {
     return points
       .map((point, index) =>

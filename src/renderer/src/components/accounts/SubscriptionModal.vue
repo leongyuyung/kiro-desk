@@ -55,7 +55,7 @@ async function load(): Promise<void> {
   try {
     const res = await window.api.getSubscriptionEntry(toPlain(await freshAccount()))
     if (!res.success || !res.data) {
-      error.value = res.error || '查询订阅信息失败'
+      error.value = res.error || 'Could not load subscription details'
       return
     }
 
@@ -63,20 +63,20 @@ async function load(): Promise<void> {
     if (entry.manageUrl) {
       const opened = await window.api.openInAppBrowser(
         entry.manageUrl,
-        `订阅管理 - ${props.account.email}`
+        `Subscription for ${props.account.email}`
       )
       if (!opened.success) {
-        error.value = opened.error || '打开账单页失败'
+        error.value = opened.error || 'Could not open billing'
         return
       }
-      message.success('已在内置浏览器打开 Stripe 账单管理')
+      message.success('Stripe billing opened in the built-in browser')
       emit('close')
       return
     }
 
     plans.value = entry.plans
     disclaimer.value = entry.disclaimer
-    if (!entry.plans.length) error.value = '接口没有返回可开通的订阅档位'
+    if (!entry.plans.length) error.value = 'No subscription plans available'
   } catch (e) {
     // 续期失败也走同一个失败态，用户点重试即可重来
     error.value = errorMessage(e)
@@ -88,7 +88,7 @@ async function load(): Promise<void> {
 onMounted(load)
 
 function priceText(plan: SubscriptionPlan): string {
-  if (plan.amount <= 0) return '免费'
+  if (plan.amount <= 0) return 'Free'
   // 接口给的是 USD / per month 这种拆开的字段，这里拼成一句
   return `${plan.currency === 'USD' ? '$' : ''}${plan.amount}${plan.currency === 'USD' ? '' : ` ${plan.currency}`}`
 }
@@ -102,7 +102,7 @@ async function checkoutUrl(plan: SubscriptionPlan, action: string): Promise<stri
       plan.subscriptionType
     )
     if (!res.success || !res.data?.url) {
-      message.error(res.error || '生成支付链接失败')
+      message.error(res.error || 'Could not create payment link')
       return ''
     }
     return res.data.url
@@ -117,15 +117,15 @@ async function checkoutUrl(plan: SubscriptionPlan, action: string): Promise<stri
 async function openCheckout(plan: SubscriptionPlan): Promise<void> {
   const url = await checkoutUrl(plan, 'open')
   if (!url) return
-  const res = await window.api.openInAppBrowser(url, `开通 ${plan.title} - ${props.account.email}`)
-  if (!res.success) return void message.error(res.error || '打开支付页失败')
-  message.success('已在内置浏览器打开支付页')
+  const res = await window.api.openInAppBrowser(url, `Activate ${plan.title} for ${props.account.email}`)
+  if (!res.success) return void message.error(res.error || 'Could not open payment page')
+  message.success('Payment page opened in the built-in browser')
 }
 
 async function copyCheckout(plan: SubscriptionPlan): Promise<void> {
   const url = await checkoutUrl(plan, 'copy')
   if (!url) return
-  copyText(url, '支付链接已复制到剪贴板')
+  copyText(url, 'Payment link copied')
 }
 </script>
 
@@ -134,7 +134,7 @@ async function copyCheckout(plan: SubscriptionPlan): Promise<void> {
     <template #title>
       <span class="modal-title">
         <CreditCardOutlined />
-        订阅管理
+        Manage subscription
       </span>
     </template>
 
@@ -143,19 +143,19 @@ async function copyCheckout(plan: SubscriptionPlan): Promise<void> {
       <div v-if="loading" class="stage">
         <a-spin size="large" />
         <span class="stage-text muted">
-          {{ refreshingToken ? '正在为该账号续期 Token…' : '正在查询该账号的订阅状态…' }}
+          {{ refreshingToken ? 'Renewing the account token…' : 'Checking the account subscription…' }}
         </span>
       </div>
 
       <!-- 失败态与测活弹窗同一套：图标 + 标题 + 原始报错 + 关闭 / 重试 -->
       <div v-else-if="error" class="stage">
-        <a-result status="error" title="订阅信息查询失败" :sub-title="error">
+        <a-result status="error" title="Could not load subscription details" :sub-title="error">
           <template #extra>
             <a-space>
-              <a-button @click="emit('close')">关闭</a-button>
+              <a-button @click="emit('close')">Close</a-button>
               <a-button type="primary" @click="load">
                 <template #icon><SyncOutlined /></template>
-                重试
+                Try again
               </a-button>
             </a-space>
           </template>
@@ -164,8 +164,8 @@ async function copyCheckout(plan: SubscriptionPlan): Promise<void> {
 
       <template v-else>
         <p class="tip muted">
-          账号 {{ props.account.email }} 当前没有可管理的订阅，可直接开通下列档位。
-          支付由 Stripe 承载，链接每次点击时现生成。
+          Choose a plan for {{ props.account.email }}.
+          The app creates a new Stripe payment link each time.
         </p>
 
         <div class="plan-grid">
@@ -178,7 +178,7 @@ async function copyCheckout(plan: SubscriptionPlan): Promise<void> {
             <div class="plan-head">
               <span class="plan-title">{{ plan.title }}</span>
               <a-tag v-if="plan.subscriptionType === currentType" color="green" :bordered="false">
-                当前套餐
+                Current plan
               </a-tag>
             </div>
 
@@ -205,12 +205,12 @@ async function copyCheckout(plan: SubscriptionPlan): Promise<void> {
                 @click="openCheckout(plan)"
               >
                 <template #icon><ShoppingCartOutlined /></template>
-                {{ plan.amount <= 0 ? '无需支付' : '开通并支付' }}
+                {{ plan.amount <= 0 ? 'Activate plan' : 'Subscribe and pay' }}
               </a-button>
               <a-button
                 :disabled="plan.amount <= 0"
                 :loading="busy === `${plan.subscriptionType}:copy`"
-                title="只生成支付链接并复制，不打开浏览器"
+                title="Copy a new payment link"
                 @click="copyCheckout(plan)"
               >
                 <template #icon><CopyOutlined /></template>

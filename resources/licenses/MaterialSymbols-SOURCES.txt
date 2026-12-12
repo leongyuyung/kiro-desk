@@ -1,0 +1,33 @@
+Google Material Symbols Rounded
+These four symbols appear in the Kiro Desk sidebar. They use the original SVG
+path data published by Google. The component supplies its own size and color.
+Licensed by Google under the Apache License, Version 2.0. A complete copy is
+included in MaterialSymbols-Apache-2.0.txt.
+
+Project and license
+https://github.com/google/material-design-icons
+https://github.com/google/material-design-icons/blob/master/LICENSE
+https://developers.google.com/fonts/docs/material_symbols
+
+The Google Material Design family is also listed on Flaticon.
+https://www.flaticon.com/authors/google
+
+The SVGs were obtained from Google's own releases, with Rounded style,
+weight 300, fill 0, grade 0 and optical size 24. Original file SHA-256 hashes
+are listed alongside each URL.
+
+left_panel_close
+https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/left_panel_close/wght300/24px.svg
+SHA-256  09f3164cac754fee1df4142406a6977e60d19abd3ddbcf2a5bb729032716983a
+
+left_panel_open
+https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/left_panel_open/wght300/24px.svg
+SHA-256  25382134b2302378a69b77f3ace25489e2090797d38d5020cb3a7120f6f7f5c9
+
+light_mode
+https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/light_mode/wght300/24px.svg
+SHA-256  76d8aa55b13cb59ecff117eea24b48b4fc54127749bc1c447950689d5a950dd7
+
+dark_mode
+https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/dark_mode/wght300/24px.svg
+SHA-256  744c6b3870182034f985755356ca5fb05bbd8fa5cb558357c9b7ddd82609c983

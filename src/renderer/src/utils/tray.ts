@@ -13,9 +13,9 @@ import type { Account, TrayAction, TraySnapshot } from '@shared/types'
 /** 托盘菜单里的 Token 剩余时间文案 */
 function tokenLifeText(account: Account): string {
   const life = tokenLife(account.credentials.expiresAt)
-  if (life.state === 'unknown') return '未知'
-  if (life.state === 'expired') return '已过期'
-  return life.state === 'minutes' ? `剩 ${life.minutes} 分钟` : `剩 ${life.hours} 小时`
+  if (life.state === 'unknown') return 'Unknown'
+  if (life.state === 'expired') return 'Expired'
+  return life.state === 'minutes' ? `${life.minutes} min remaining` : `${life.hours} hr remaining`
 }
 
 export function useTrayBridge(): void {
@@ -23,10 +23,10 @@ export function useTrayBridge(): void {
   const settingsStore = useSettingsStore()
   const { maskAccount } = usePrivacy()
 
-  /** 只有「正常」且不在回收站里的账号才允许切换 */
+  /** 只有「Healthy」且不在回收站里的账号才允许切换 */
   const isUsable = (a: Account): boolean => a.status === 'active' && !isTrashed(a)
 
-  /** 可切换的账号数（正常且不是当前账号）：只计数，不为每次账号通知分配中间数组 */
+  /** 可切换的账号数（Healthy且不是当前账号）：只计数，不为每次账号通知分配中间数组 */
   const switchableCount = computed(() => {
     let count = 0
     for (const a of accountsStore.accounts) {
@@ -38,7 +38,7 @@ export function useTrayBridge(): void {
   const snapshot = computed<TraySnapshot>(() => {
     const active = accountsStore.activeAccount
     const base: TraySnapshot = {
-      // 与侧栏一致，只数正常列表里的账号，不含回收站
+      // 与侧栏一致，只数Healthy列表里的账号，不含回收站
       total: accountsStore.liveCount,
       switchable: switchableCount.value
     }
@@ -78,23 +78,23 @@ export function useTrayBridge(): void {
 
   async function refreshActive(): Promise<void> {
     const active = accountsStore.activeAccount
-    if (!active) return void message.info('当前没有登录中的账号')
+    if (!active) return void message.info('No active account')
     const res = await accountsStore.checkStatus(active.id)
-    notifyResult(res, { success: '当前账号信息已刷新', failPrefix: '刷新失败' })
+    notifyResult(res, { success: 'Active account refreshed', failPrefix: 'Refresh failed' })
   }
 
-  /** 在正常账号中轮换到下一个（回收站里的不参与） */
+  /** 在Healthy账号中轮换到下一个（回收站里的不参与） */
   async function switchNext(): Promise<void> {
     // 只在真的要切换时才生成列表
     const usable = accountsStore.accounts.filter(isUsable)
-    if (usable.length === 0) return void message.info('没有可切换的正常账号')
+    if (usable.length === 0) return void message.info('No healthy accounts to switch to')
     const index = usable.findIndex((a) => a.isActive)
     const next = usable[(index + 1) % usable.length]
-    if (!next || next.isActive) return void message.info('没有其它可切换的账号')
+    if (!next || next.isActive) return void message.info('No other accounts available')
     const res = await accountsStore.switchTo(next.id)
     notifyResult(res, {
-      success: `已切换到 ${next.email}，重启 Kiro IDE 后生效`,
-      failPrefix: '切换失败'
+      success: `Switched to ${next.email}. Restart Kiro IDE to apply.`,
+      failPrefix: 'Switch failed'
     })
   }
 

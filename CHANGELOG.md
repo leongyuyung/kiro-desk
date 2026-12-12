@@ -1,4 +1,16 @@
-# 更新日志
+# Changelog
+
+## [1.1.0] - 2026-12-12
+
+### Kiro Desk
+
+- Introduce the Kiro Desk identity, English interface, light and dark typography, and restrained navigation.
+- Refine account and API-key management, bulk actions, detail drawers, and credit displays.
+- Make gateway request history accessible in every API-key layout, with request counts, success rate, RPM, credit usage, and minute-level charts.
+- Add bounded Opus 5.5 refusal retries with structural compatibility checks, verified backups, and recovery after compatible Kiro updates.
+- Simplify About to version, author, credits, and license; acknowledge the Kiro Manager Lite foundation.
+- Point updates to leongyuyung/kiro-desk. Check automatically, download verified installers in the background, and show an update dot beside About.
+- Require a user action before installation; reverify the installer, preserve the existing account-data directory, and prevent concurrent installation requests.
 
 本文件记录 Kiro Manager Lite 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。

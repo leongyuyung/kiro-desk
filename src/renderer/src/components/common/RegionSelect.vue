@@ -17,7 +17,7 @@ const CUSTOM = '__custom__'
 /** 预设分组 + 末尾一个「自定义」占位 */
 const selectOptions = computed(() => [
   ...AWS_REGION_GROUPS.map((group) => ({ label: group.label, options: group.options })),
-  { label: '自定义', options: [{ value: CUSTOM, label: '-- 自定义 --' }] }
+  { label: 'Custom', options: [{ value: CUSTOM, label: '-- Custom --' }] }
 ])
 
 /** 值不在预设内时，下拉停在「自定义」，实际值由右侧输入框展示 */
@@ -44,7 +44,7 @@ function onInput(value: unknown): void {
     <a-input
       :value="props.value"
       :disabled="props.disabled"
-      placeholder="自定义区域，如 cn-north-1"
+      placeholder="Custom region, e.g. cn-north-1"
       class="region-custom"
       @update:value="onInput"
     />

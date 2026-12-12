@@ -34,7 +34,7 @@ import {
   usageColor
 } from '@/utils/format'
 import { groupsOfItem } from '@/utils/groups'
-import { keyDaysRemaining, keyIssue, keyTier, keyUsageRatio } from '@/utils/keyEntry'
+import { type GatewayHistoryMetric, keyDaysRemaining, keyIssue, keyTier, keyUsageRatio } from '@/utils/keyEntry'
 import { regionLabel } from '@shared/regions'
 import type { AccountDisplayMode, KeyEntry, KeyGatewayUsageStats } from '@shared/types'
 
@@ -59,7 +59,7 @@ const emit = defineEmits<{
   detail: [entry: KeyEntry]
   usage: [entry: KeyEntry]
   region: [entry: KeyEntry]
-  history: [entry: KeyEntry, metric: 'requests' | 'credits']
+  history: [entry: KeyEntry, metric: GatewayHistoryMetric]
   select: [entry: KeyEntry]
   sync: [entry: KeyEntry]
   test: [entry: KeyEntry]
@@ -114,11 +114,11 @@ const barColor = computed(() => usageColor(ratio.value))
 
 const updatedTitle = computed(() =>
   props.entry.lastCheckedAt
-    ? `用量与积分更新于 ${formatDateTime(props.entry.lastCheckedAt)}`
+    ? `Usage and credits updated ${formatDateTime(props.entry.lastCheckedAt)}`
     : undefined
 )
 const updatedText = computed(() =>
-  props.entry.lastCheckedAt ? formatDateTime(props.entry.lastCheckedAt) : '尚未同步'
+  props.entry.lastCheckedAt ? formatDateTime(props.entry.lastCheckedAt) : 'Not synced yet'
 )
 
 // ============ 网关调用统计 ============
@@ -137,7 +137,7 @@ function compactNumber(n: number): string {
 const statView = computed(() => {
   const s = stats.value
   if (!s) {
-    const none = '该 Key 尚未经本地网关发出过请求'
+    const none = 'No local gateway requests yet. View gateway history.'
     return {
       requests: '-',
       rpm: '-',
@@ -148,13 +148,13 @@ const statView = computed(() => {
       creditTip: none
     }
   }
-  const rate = s.succeeded / s.requests
+  const rate = Math.min(1, s.succeeded / s.requests)
   const unit = s.meteredUnit ? ` ${s.meteredUnit}` : ''
   return {
-    requests: String(s.requests),
+    requests: s.requests >= 100000 ? compactNumber(s.requests) : String(s.requests),
     rpm: String(s.rpm),
     successRate: (rate * 100).toFixed(2),
-    successColor: rate >= 0.95 ? '#52c41a' : rate >= 0.8 ? '#faad14' : '#ff4d4f',
+    successColor: rate >= 0.95 ? 'var(--desk-accent)' : 'inherit',
     /*
      * 积分消耗：取响应流里 MeteringEvent 的累计值，这是 Kiro 的计费口径。
      * 上游给的是长浮点，固定两位小数即可；上万后压成 k。
@@ -162,13 +162,13 @@ const statView = computed(() => {
      */
     credit: s.metered >= 10000 ? compactNumber(s.metered) : s.metered.toFixed(2),
     requestTip:
-      `对话请求 ${s.requests} 次：成功 ${s.succeeded} / 失败 ${s.failed}` +
+      `Chat requests ${s.requests}, succeeded ${s.succeeded}, failed ${s.failed}` +
       (s.auxRequests
-        ? `\n另有辅助请求 ${s.auxRequests} 次（/mcp、模型列表等），失败 ${s.auxFailed} 次，不计入成功率`
+        ? `\nAuxiliary requests (such as /mcp and model lists) ${s.auxRequests}, failed ${s.auxFailed}. The success rate covers chat requests.`
         : ''),
     creditTip:
-      `经网关累计消耗 ${s.metered.toFixed(4)}${unit}（来自服务端计费事件）\n` +
-      '点击查看积分消耗曲线与明细'
+      `Gateway total ${s.metered.toFixed(4)}${unit} from server billing events\n` +
+      'View credit usage history'
   }
 })
 
@@ -193,7 +193,7 @@ function fire(event: EntryEvent): void {
   emitEntry(event, props.entry)
 }
 
-function openHistory(metric: 'requests' | 'credits'): void {
+function openHistory(metric: GatewayHistoryMetric): void {
   emit('history', props.entry, metric)
 }
 
@@ -237,11 +237,11 @@ function onContextMenu(e: MouseEvent): void {
           <span
             class="key-email muted"
             :title="props.entry.email && !maskEmailOn ? props.entry.email : undefined"
-          >邮箱：{{ emailText }}</span>
+          >Email {{ emailText }}</span>
           <span
             class="key-note muted"
             :title="props.entry.note && !maskNoteOn ? props.entry.note : undefined"
-          >备注：{{ noteText }}</span>
+          >Note {{ noteText }}</span>
         </div>
       </div>
     </div>
@@ -252,7 +252,7 @@ function onContextMenu(e: MouseEvent): void {
         {{ status.text }}
       </a-tag>
       <a-tag :color="subscriptionColor" :bordered="false">
-        {{ props.entry.subscription || '等级未知' }}
+        {{ props.entry.subscription || 'Unknown plan' }}
       </a-tag>
       <!-- 分组标签：没分组就不显示，避免每张卡都多一个空标签；多个分组各占一个标签 -->
       <a-tag
@@ -261,11 +261,11 @@ function onContextMenu(e: MouseEvent): void {
         class="group-tag"
         color="purple"
         :bordered="false"
-        :title="maskKey('group') ? undefined : `分组：${groupName}`"
+        :title="maskKey('group') ? undefined : `Group ${groupName}`"
       >
         {{ groupName }}
       </a-tag>
-      <a-tooltip :title="`${regionLabel(props.entry.region)}，点击修改所属区域`">
+      <a-tooltip :title="`${regionLabel(props.entry.region)} (change region)`">
         <button class="region-chip mono" @click.stop="fire('region')">
           <GlobalOutlined />
           {{ props.entry.region }}
@@ -273,10 +273,10 @@ function onContextMenu(e: MouseEvent): void {
       </a-tooltip>
     </div>
 
-    <div class="usage-block" title="点击查看积分变化" @click.stop="fire('usage')">
+    <div class="usage-block" title="View credit history" @click.stop="fire('usage')">
       <div class="usage-head">
         <span class="usage-title">
-          <span class="muted">使用量</span>
+          <span class="muted">Usage</span>
           <span class="usage-updated muted" :title="updatedTitle">
             {{ updatedText }}
           </span>
@@ -303,43 +303,47 @@ function onContextMenu(e: MouseEvent): void {
         <span
           v-if="props.entry.nextResetAt"
           class="muted"
-          :title="`额度重置剩余 ${keyDaysRemaining(props.entry)} 天`"
+          :title="`Credits reset in ${keyDaysRemaining(props.entry)} days`"
         >
           <CalendarOutlined />
-          {{ formatDate(props.entry.nextResetAt) }} 重置
+          Resets {{ formatDate(props.entry.nextResetAt) }}
         </span>
-        <span v-else class="muted">已用 / 总额度</span>
+        <span v-else class="muted">Used / Total</span>
       </div>
     </div>
 
     <!-- 网关实际调用统计：始终占位，没有数据显示 -，保证所有卡片高度一致 -->
-    <div class="stat-grid">
-      <div class="stat-cell clickable" :title="statView.requestTip" @click.stop="openHistory('requests')">
-        <span class="stat-label">请求</span>
+    <div class="stat-grid" role="group" aria-label="Gateway history">
+      <button type="button" aria-haspopup="dialog" class="stat-cell" :title="statView.requestTip" @click.stop="openHistory('requests')">
+        <span class="stat-label">Requests</span>
         <strong class="stat-value">{{ statView.requests }}</strong>
-      </div>
-      <div
-        class="stat-cell clickable"
-        title="2xx 响应占全部请求的比例，点击查看成功率曲线"
-        @click.stop="openHistory('requests')"
+      </button>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        class="stat-cell"
+        title="Share of requests returning 2xx. View success rate history."
+        @click.stop="openHistory('successRate')"
       >
-        <span class="stat-label">成功率</span>
+        <span class="stat-label">Success rate</span>
         <strong class="stat-value" :style="{ color: statView.successColor }">
           {{ statView.successRate }}<small v-if="stats">%</small>
         </strong>
-      </div>
-      <div
-        class="stat-cell clickable"
-        title="最近一分钟经网关发出的请求数（重启后重新计算），点击查看请求量曲线"
+      </button>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        class="stat-cell"
+        title="Gateway requests in the last minute, reset on restart. View request history."
         @click.stop="openHistory('requests')"
       >
         <span class="stat-label">RPM</span>
         <strong class="stat-value">{{ statView.rpm }}</strong>
-      </div>
-      <div class="stat-cell clickable" :title="statView.creditTip" @click.stop="openHistory('credits')">
-        <span class="stat-label">积分</span>
+      </button>
+      <button type="button" aria-haspopup="dialog" class="stat-cell" :title="statView.creditTip" @click.stop="openHistory('credits')">
+        <span class="stat-label">Credits</span>
         <strong class="stat-value">{{ statView.credit }}</strong>
-      </div>
+      </button>
     </div>
 
     <!--
@@ -361,7 +365,7 @@ function onContextMenu(e: MouseEvent): void {
       <div class="key-switch-action">
         <span v-if="props.active" class="current-key-label">
           <CheckCircleFilled />
-          当前使用
+          In use
         </span>
         <a-button
           v-else
@@ -372,43 +376,44 @@ function onContextMenu(e: MouseEvent): void {
           @click.stop="fire('select')"
         >
           <template #icon><SwapOutlined /></template>
-          切换到该 Key
+          Use this key
         </a-button>
       </div>
       <div class="action-row" @click.stop>
-        <a-tooltip title="刷新用量与积分">
+        <a-tooltip title="Refresh usage and credits">
           <a-button
             type="text"
             size="small"
             class="action-btn"
+            aria-label="Refresh usage and credits"
             :loading="props.syncing"
             @click.stop="fire('sync')"
           >
             <template #icon><SyncOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="测活（发一次真实对话）">
-          <a-button type="text" size="small" class="action-btn" @click.stop="fire('test')">
+        <a-tooltip title="Test with one live request">
+          <a-button type="text" size="small" class="action-btn" aria-label="Test API key" @click.stop="fire('test')">
             <template #icon><ThunderboltOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="复制完整 API Key">
-          <a-button type="text" size="small" class="action-btn" @click.stop="fire('copy')">
+        <a-tooltip title="Copy full API key">
+          <a-button type="text" size="small" class="action-btn" aria-label="Copy full API key" @click.stop="fire('copy')">
             <template #icon><CopyOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="使用此 API Key 连接 Kiro CLI">
-          <a-button type="text" size="small" class="action-btn" @click.stop="fire('cli')">
+        <a-tooltip title="Connect this API key to Kiro CLI">
+          <a-button type="text" size="small" class="action-btn" aria-label="Connect to Kiro CLI" @click.stop="fire('cli')">
             <template #icon><ApiOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="修改备注">
-          <a-button type="text" size="small" class="action-btn" @click.stop="fire('edit')">
+        <a-tooltip title="Edit note">
+          <a-button type="text" size="small" class="action-btn" aria-label="Edit note" @click.stop="fire('edit')">
             <template #icon><EditOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="删除">
-          <a-button type="text" size="small" class="action-btn" danger @click.stop="fire('remove')">
+        <a-tooltip title="Delete">
+          <a-button type="text" size="small" class="action-btn" aria-label="Delete API key" danger @click.stop="fire('remove')">
             <template #icon><DeleteOutlined /></template>
           </a-button>
         </a-tooltip>
@@ -504,22 +509,33 @@ function onContextMenu(e: MouseEvent): void {
 .usage-number { font-weight: 600; display: inline-flex; align-items: center; gap: 6px; line-height: 18px; }
 /* 右侧的重置日期不允许折行，与账号卡片一致 */
 .usage-foot span:last-child { white-space: nowrap; }
-/* 网关调用统计：四个等宽圆角小块，无边框，背景与上方使用量区块统一 */
-.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+/* Shared gateway history strip across all display modes. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.28fr .75fr 1fr;
+  border-block: 1px solid var(--desk-line);
+  padding-block: 3px;
+}
 .stat-cell {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
-  padding: 7px 2px 6px;
-  border-radius: 10px;
-  background: var(--kal-block-bg);
+  gap: 2px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.14s ease;
 }
-.stat-cell.clickable { cursor: pointer; transition: background 0.16s ease; }
-.stat-cell.clickable:hover { background: var(--kal-code-bg); }
-.stat-label { color: var(--kal-muted); font-size: 11px; line-height: 1.2; }
-/* 成功率带两位小数后字符变长，格子窄时靠 clamp 缩字号，且禁止折行 */
-.stat-value { font-size: clamp(11px, 1.1vw, 14px); line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stat-cell:hover, .stat-cell:focus-visible { background: var(--desk-selected); }
+.stat-cell:focus-visible { outline-offset: -2px; }
+.stat-label { color: var(--desk-secondary); font-size: 11px; line-height: 1.2; white-space: nowrap; }
+.stat-value { font-size: 13px; line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.key-card.mode-card .key-actions { border-top: none; padding-top: 0; }
 .stat-value small { margin-left: 1px; font-size: 10px; font-weight: 400; }
 /*
  * 报错行。高度钉成确定值：18（行高）+ 3 + 3（上下 padding）= 24px。
@@ -534,11 +550,11 @@ function onContextMenu(e: MouseEvent): void {
 .action-btn { width: 24px; min-width: 24px; height: 24px; padding: 0; }
 /* ============ 紧凑卡片 ============ */
 /*
- * 去掉网关统计那四个小格；用量块压成两行（柱状条与百分比同排，下面是总额 + 更新时间），
+ * 用量块压成两行（柱状条与百分比同排，下面是总额 + 更新时间），
  * 与账号卡片的紧凑模式同一套做法：display: contents 把 .usage-head 从布局里摘掉，
  * 让它的两个子元素直接成为用量块的 flex 项，再用 order 排位。
  */
-.key-card.mode-compact .stat-grid { display: none; }
+.key-card.mode-compact .stat-cell { padding-block: 1px; }
 .key-card.mode-compact .usage-block,
 .key-card.mode-list .usage-block {
   flex-direction: row;
@@ -582,7 +598,21 @@ function onContextMenu(e: MouseEvent): void {
 .key-card.mode-list .tag-row { grid-area: 1 / 2 / 2 / 3; }
 .key-card.mode-list .usage-block { grid-area: 1 / 3 / 2 / 4; }
 .key-card.mode-list .key-actions { grid-area: 1 / 4 / 2 / 5; padding-top: 0; border-top: none; }
-.key-card.mode-list .stat-grid { display: none; }
+.key-card.mode-list .stat-grid {
+  grid-column: 1 / -1;
+  border-bottom: none;
+  padding-bottom: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@container (min-width: 640px) {
+  .key-card.mode-list .stat-cell {
+    flex-direction: row;
+    justify-content: center;
+    gap: 8px;
+    min-height: 26px;
+  }
+  .key-card.mode-list .stat-label { font-size: 12px; }
+}
 .key-card.mode-list .error-line { grid-column: 1 / -1; }
 /* 区域标签在窄列里不必再靠右顶开 */
 .key-card.mode-list .region-chip { margin-left: 0; }

@@ -59,7 +59,7 @@ const { running, aborted, stat, started, start, abort, stopSilently } = useBatch
       saved.value = false
     } else {
       row.state = 'fail'
-      row.error = res.error || '生成失败'
+      row.error = res.error || 'Could not create key'
     }
   }
 })
@@ -80,13 +80,13 @@ function displayKey(key: string): string {
 }
 
 function copyOne(row: Row): void {
-  if (row.apiKey) copyText(row.apiKey, '已复制 API Key')
+  if (row.apiKey) copyText(row.apiKey, 'API key copied')
 }
 
 /** 复制全部：一行一个，可直接粘到 API Key 管理的批量导入里 */
 function copyAll(): void {
   if (!created.value.length) return
-  copyText(importText.value, `已复制 ${created.value.length} 个 API Key`)
+  copyText(importText.value, `Copied API keys (${created.value.length})`)
   saved.value = true
 }
 
@@ -100,9 +100,9 @@ function close(): void {
   stopSilently()
   if (!created.value.length || saved.value) return void emit('close')
   confirmDanger({
-    title: '还没有保存生成的 API Key，确认关闭？',
-    content: '完整 API Key 关闭后无法再次获取。可以先复制全部，或添加到 API Key 管理。',
-    okText: '仍然关闭',
+    title: 'Close with unsaved API keys?',
+    content: 'Copy the full keys or add them to API Keys before closing. They are shown only once.',
+    okText: 'Close anyway',
     onOk: () => emit('close')
   })
 }
@@ -111,19 +111,19 @@ function close(): void {
 <template>
   <a-modal :open="true" width="760px" centered :footer="null" :mask-closable="false" @cancel="close">
     <template #title>
-      <span class="title"><KeyOutlined />批量生成 API Key</span>
+      <span class="title">Create API keys in bulk</span>
     </template>
 
     <a-alert
       type="info"
       show-icon
       style="margin-bottom: 12px"
-      message="按列表顺序逐个为账号生成一个 API Key，单个失败不影响后续账号。完整 Key 只显示这一次，生成后请复制或添加到 API Key 管理。"
+      message="Creates one key per account in list order and continues after errors. Copy the full keys or add them to API Keys when finished."
     />
 
     <a-input
       v-model:value="label"
-      placeholder="密钥名称（留空则每个随机生成）"
+      placeholder="Key name (random by default)"
       :maxlength="64"
       :disabled="running"
       allow-clear
@@ -131,13 +131,13 @@ function close(): void {
     />
 
     <div class="summary">
-      <span class="count-text">共 {{ stat.total }} 个账号</span>
-      <a-tag v-if="stat.ok" color="green" :bordered="false">成功 {{ stat.ok }}</a-tag>
-      <a-tag v-if="stat.fail" color="red" :bordered="false">失败 {{ stat.fail }}</a-tag>
-      <a-tag v-if="stat.pending" :bordered="false">未生成 {{ stat.pending }}</a-tag>
+      <span class="count-text">{{ stat.total }} accounts</span>
+      <a-tag v-if="stat.ok" color="green" :bordered="false">Succeeded {{ stat.ok }}</a-tag>
+      <a-tag v-if="stat.fail" color="red" :bordered="false">Failed {{ stat.fail }}</a-tag>
+      <a-tag v-if="stat.pending" :bordered="false">Pending {{ stat.pending }}</a-tag>
       <span class="spacer" />
       <span v-if="running" class="count-text">
-        正在生成 {{ stat.ok + stat.fail + 1 }}/{{ stat.total }}
+        Creating {{ stat.ok + stat.fail + 1 }}/{{ stat.total }}
       </span>
     </div>
 
@@ -155,16 +155,16 @@ function close(): void {
         </div>
         <div class="row-state">
           <template v-if="row.state === 'pending'">
-            <span class="muted">等待生成</span>
+            <span class="muted">Pending</span>
           </template>
           <template v-else-if="row.state === 'running'">
             <a-spin size="small" />
-            <span class="running-text">生成中</span>
+            <span class="running-text">Creating</span>
           </template>
           <template v-else-if="row.state === 'ok'">
             <CheckCircleFilled class="ok-icon" />
-            <span class="ok-text">已生成</span>
-            <a-tooltip title="复制 API Key">
+            <span class="ok-text">Created</span>
+            <a-tooltip title="Copy API key">
               <a-button type="text" size="small" @click="copyOne(row)">
                 <template #icon><CopyOutlined /></template>
               </a-button>
@@ -181,17 +181,17 @@ function close(): void {
     <div class="kal-batch-footer">
       <a-button :disabled="!created.length || running" @click="copyAll">
         <template #icon><CopyOutlined /></template>
-        复制全部（{{ created.length }}）
+        Copy all ({{ created.length }})
       </a-button>
       <a-button :disabled="!created.length || running" @click="openImport">
         <template #icon><KeyOutlined /></template>
-        添加到 API Key 管理
+        Add to API Keys
       </a-button>
       <span class="spacer" />
-      <a-button @click="close">关闭</a-button>
+      <a-button @click="close">Close</a-button>
       <a-button v-if="running" danger :loading="aborted" @click="abort">
         <template v-if="!aborted" #icon><StopOutlined /></template>
-        {{ aborted ? '正在中止' : '中止' }}
+        {{ aborted ? 'Stopping' : 'Stop' }}
       </a-button>
       <a-button
         v-else
@@ -200,7 +200,7 @@ function close(): void {
         @click="start"
       >
         <template #icon><KeyOutlined /></template>
-        {{ started && stat.fail ? '重试失败项' : '开始生成' }}
+        {{ started && stat.fail ? 'Retry failed accounts' : 'Create keys' }}
       </a-button>
     </div>
   </a-modal>

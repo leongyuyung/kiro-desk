@@ -45,7 +45,7 @@ export function useListSelection<T extends { id: string }>(options: {
   )
 
   const batchScopeSuffix = computed(() =>
-    selectedIds.value.length ? `（${selectedIds.value.length}个）` : ''
+    selectedIds.value.length ? ` (${selectedIds.value.length})` : ''
   )
 
   /** 在勾选集合上做增删：条目上千时用 Set 改再回写，避免逐条线性扫描 */

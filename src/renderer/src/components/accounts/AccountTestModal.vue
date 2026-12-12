@@ -62,7 +62,7 @@ const {
     })),
   onChunk: (handler) => window.api.onChatChunk(handler),
   cancelRequest: (id) => void window.api.cancelChatTest(id),
-  okLabel: '账号可用'
+  okLabel: 'Account works'
 })
 
 const open = computed(() => !!props.account)
@@ -90,9 +90,9 @@ async function ensureAccessToken(accountId: string): Promise<string> {
   refreshingToken.value = true
   try {
     const res = await accountsStore.refreshToken(accountId)
-    if (!res.ok) throw new Error(`刷新密钥失败：${res.error}`)
+    if (!res.ok) throw new Error(`Could not refresh credentials (${res.error})`)
     const fresh = accountsStore.get(accountId)?.credentials.accessToken
-    if (!fresh) throw new Error('刷新后仍然没有拿到 accessToken')
+    if (!fresh) throw new Error('Credential refresh returned no access token')
     return fresh
   } finally {
     refreshingToken.value = false
@@ -124,7 +124,7 @@ async function loadModels(): Promise<void> {
       // 写入列表并校正已选模型 / 档位
       applyModels(res.data)
     } else {
-      modelsError.value = res.error || '官方没有返回任何可用模型'
+      modelsError.value = res.error || 'Kiro returned no available models'
     }
   } catch (e) {
     modelsError.value = errorMessage(e)
@@ -156,7 +156,7 @@ async function start(): Promise<void> {
     const accessToken = await ensureAccessToken(account.id)
     // 续 Token 期间点了停止或关掉了弹窗：请求还没发出去，取消通知落了空，这里直接不发
     if (isCancelled(currentRequest)) {
-      error.value = '已取消'
+      error.value = 'Canceled'
       return
     }
     const res = await window.api.chatTest(currentRequest, {
@@ -172,7 +172,7 @@ async function start(): Promise<void> {
     })
     rawTrace.value = res.data?.raw ?? res.raw ?? null
     if (res.success && res.data) result.value = res.data
-    else error.value = res.error || '测试失败'
+    else error.value = res.error || 'Test failed'
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -189,16 +189,13 @@ function close(): void {
 <template>
   <a-modal :open="open" width="640px" :footer="null" @cancel="close">
     <template #title>
-      <span class="title">
-        <SendOutlined />
-        账号测活
-      </span>
+      <span class="title">Test account</span>
     </template>
 
     <a-alert
       type="info"
       show-icon
-      :message="`当前账号：${accountLabel}`"
+      :message="`Account ${accountLabel}`"
       style="margin-bottom: 16px"
     />
 
@@ -206,18 +203,18 @@ function close(): void {
     <div v-if="modelsLoading" class="stage">
       <a-spin size="large" />
       <span class="stage-text muted">
-        {{ refreshingToken ? '正在为该账号续期 Token…' : '正在拉取该账号可用的模型…' }}
+        {{ refreshingToken ? 'Renewing the account token…' : 'Loading models for this account…' }}
       </span>
     </div>
 
     <div v-else-if="modelsError" class="stage">
-      <a-result status="error" title="模型列表拉取失败" :sub-title="modelsError">
+      <a-result status="error" title="Could not load models" :sub-title="modelsError">
         <template #extra>
           <a-space>
-            <a-button @click="close">关闭</a-button>
+            <a-button @click="close">Close</a-button>
             <a-button type="primary" @click="loadModels">
               <template #icon><SyncOutlined /></template>
-              重试
+              Try again
             </a-button>
           </a-space>
         </template>
@@ -227,7 +224,7 @@ function close(): void {
     <template v-else>
       <a-form layout="vertical">
         <!-- 标题带上模型数量：一眼看出这个账号拉到了几个主模型（不含二级档位） -->
-        <a-form-item :label="`模型（${models.length}个）`">
+        <a-form-item :label="`Models (${models.length})`">
           <div class="model-row">
             <ModelCascader
               :models="cascaderModels"
@@ -235,7 +232,7 @@ function close(): void {
               :disabled="running"
               @change="selection = $event"
             />
-            <a-tooltip title="重新从 Kiro 官方拉取模型列表">
+            <a-tooltip title="Reload models from Kiro">
               <a-button :disabled="running" @click="loadModels">
                 <template #icon><SyncOutlined /></template>
               </a-button>
@@ -243,7 +240,7 @@ function close(): void {
           </div>
         </a-form-item>
 
-        <a-form-item label="发送内容">
+        <a-form-item label="Message">
           <a-textarea v-model:value="input" :rows="3" :disabled="running" />
         </a-form-item>
       </a-form>
@@ -254,10 +251,10 @@ function close(): void {
         :raw="rawTrace"
         :hint="
           refreshingToken
-            ? '正在为该账号续期 Token…'
+            ? 'Renewing the account token…'
             : running
-              ? '等待模型返回…'
-              : '点击「开始测试」后这里会实时显示流式回复'
+              ? 'Waiting for the model…'
+              : 'Start the test to see the reply stream here.'
         "
       />
 
@@ -279,14 +276,14 @@ function close(): void {
       </a-alert>
 
       <a-space style="width: 100%; justify-content: flex-end; margin-top: 16px">
-        <a-button @click="close">关闭</a-button>
+        <a-button @click="close">Close</a-button>
         <a-button v-if="running" danger @click="cancel">
           <template #icon><StopOutlined /></template>
-          中止
+          Stop
         </a-button>
         <a-button v-else type="primary" :disabled="!ready" @click="start">
           <template #icon><SendOutlined /></template>
-          开始测试
+          Start test
         </a-button>
       </a-space>
     </template>

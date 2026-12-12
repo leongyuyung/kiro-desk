@@ -60,9 +60,9 @@ const EXPORT_FIELDS: BatchModelsField<KeyEntry>[] = [
   },
   {
     key: 'email',
-    label: '邮箱',
+    label: 'Email',
     text: (row) => row.item.email || '',
-    column: { title: '邮箱', width: 30 },
+    column: { title: 'Email', width: 30 },
     cell: (row) => row.item.email || null
   }
 ]
@@ -72,10 +72,10 @@ const EXPORT_FIELDS: BatchModelsField<KeyEntry>[] = [
   <BatchModelsModalBase
     :items="props.keys"
     noun="Key"
-    alert="按列表顺序逐个查询每个 API Key 可用的模型，单个失败不影响后续。不同订阅档位能用的模型可能不同。"
-    empty-text="这一档下没有 API Key"
-    export-label="导出"
-    gone-text="这些 API Key 已不在列表里"
+    alert="Checks models for each API key in list order and continues after an error. Model access can vary by plan."
+    empty-text="No API keys in this plan"
+    export-label="Export"
+    gone-text="These API keys were removed from the list"
     message-key="batch-key-models-abort"
     file-prefix="key-models-"
     :fields="EXPORT_FIELDS"
@@ -87,8 +87,8 @@ const EXPORT_FIELDS: BatchModelsField<KeyEntry>[] = [
     <template #head="{ item }">
       <span
         class="row-key mono"
-        title="点击复制完整 API Key"
-        @click="copyText(item.key, '已复制 API Key')"
+        title="Copy full API key"
+        @click="copyText(item.key, 'API key copied')"
       >{{ keyText(item) }}</span>
       <span class="row-email muted">{{ emailText(item) }}</span>
       <a-tag v-if="item.subscription" :bordered="false" class="kal-batch-tier-tag">

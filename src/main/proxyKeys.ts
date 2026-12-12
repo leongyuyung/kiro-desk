@@ -55,8 +55,10 @@ function add(stats: ProxyKeyStats, record: ProxyKeyUsageRecord): void {
   stats.outputTokens += record.outputTokens
 }
 
-/** 记一次请求。失败的也记：请求数和失败率本身就是要看的东西 */
-export function recordKeyUsage(keyId: string, record: ProxyKeyUsageRecord): void {
+/** Resolve the current ID at completion. Promoting a key moves its ID, and deleting it drops its usage. */
+export function recordKeyUsage(keyValue: string, record: ProxyKeyUsageRecord): void {
+  const keyId = allKeys().find((entry) => entry.key === keyValue)?.id
+  if (!keyId) return
   const map = usageMap()
   const usage = map[keyId] ?? (map[keyId] = emptyUsage(keyId))
 

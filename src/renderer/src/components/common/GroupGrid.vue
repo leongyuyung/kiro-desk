@@ -404,10 +404,10 @@ onBeforeUnmount(endDrag)
           :open="confirmId === group.id"
           :trigger="[]"
           placement="bottomRight"
-          title="删除分组"
-          :description="props.removeText?.(group) ?? `确认删除分组「${group.name}」？`"
-          ok-text="确认删除"
-          cancel-text="取消"
+          title="Delete group"
+          :description="props.removeText?.(group) ?? `Delete group &quot;${group.name}&quot;?`"
+          ok-text="Delete"
+          cancel-text="Cancel"
           :ok-button-props="{ danger: true }"
           :overlay-style="{ zIndex: POPUP_Z_INDEX, maxWidth: '320px' }"
           @confirm="(confirmId = ''), emit('remove', group)"
@@ -416,7 +416,7 @@ onBeforeUnmount(endDrag)
         >
           <span
             class="group-more"
-            title="更多"
+            title="More"
             @click.stop="menuOpenId = menuOpenId === group.id ? '' : group.id"
             @mousedown.stop
           >
@@ -429,11 +429,11 @@ onBeforeUnmount(endDrag)
         <a-menu>
           <a-menu-item key="rename" @click="emit('rename', group)">
             <EditOutlined />
-            编辑分组名称
+            Rename group
           </a-menu-item>
           <a-menu-item key="remove" danger @click="askRemove(group)">
             <DeleteOutlined />
-            删除分组
+            Delete group
           </a-menu-item>
         </a-menu>
       </template>

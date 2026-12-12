@@ -5,96 +5,17 @@ import { httpRequest } from './net'
 import { sleep } from './utils'
 import { errorMessage } from '../shared/errors'
 import type { UpdateAsset, UpdateCheckResult } from '../shared/types'
+import { APP_REPOSITORY, APP_RELEASES_URL, APP_REPOSITORY_URL } from '../shared/appIdentity'
+import { compareVersions, normalizeVersion, pickUpdateAsset, type GithubRelease } from './updateRelease'
 
-const REPO = 'lucks-cloud/kiro-manager-lite'
+const REPO = APP_REPOSITORY
 const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`
 const LATEST_PAGE = `https://github.com/${REPO}/releases/latest`
 /** 「前往更新」统一落到 Releases 列表页，方便用户自己挑平台安装包与历史版本 */
-const RELEASES_PAGE = `https://github.com/${REPO}/releases`
-
-interface GithubAsset {
-  name?: string
-  size?: number
-  browser_download_url?: string
-  /** 形如 sha256:<hex>，GitHub 自动为每个附件生成 */
-  digest?: string | null
-}
-
-interface GithubRelease {
-  tag_name?: string
-  name?: string
-  body?: string
-  published_at?: string
-  assets?: GithubAsset[]
-}
-
-/** 安装包必须来自本仓库的 Release 附件，防止被引导去下载别处的文件 */
-const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`
-
-/**
- * 当前平台要下载哪个安装包，命名与 electron-builder.yml 的 artifactName、
- * release.yml 的下载表保持一致。没有对应包（如 Windows / Linux 的 arm64）时返回 null。
- *  - macOS：pkg（系统安装器装进去的文件不带隔离属性，打开不会提示「已损坏」）
- *  - Windows：NSIS 安装包
- *  - Linux：AppImage
- */
-function assetSuffix(platform = process.platform, arch = process.arch): string | null {
-  if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64')) return `-mac-${arch}.pkg`
-  if (platform === 'win32' && arch === 'x64') return '-win-x64-setup.exe'
-  if (platform === 'linux' && arch === 'x64') return '-linux-x86_64.AppImage'
-  return null
-}
-
-/** 从 Release 附件里挑出当前平台的安装包；缺校验值或地址不合规的一律不用 */
-function pickAsset(release: GithubRelease, latest: string): UpdateAsset | undefined {
-  const suffix = assetSuffix()
-  if (!suffix) return undefined
-  const expected = `kiro-account-lite-${latest}${suffix}`
-  const asset = release.assets?.find((item) => item.name === expected)
-  if (!asset?.name || !asset.browser_download_url || !asset.size) return undefined
-  if (!asset.browser_download_url.startsWith(DOWNLOAD_PREFIX)) return undefined
-  const sha256 = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest ?? '')?.[1]
-  if (!sha256) return undefined
-  return {
-    name: asset.name,
-    url: asset.browser_download_url,
-    size: asset.size,
-    sha256: sha256.toLowerCase()
-  }
-}
+const RELEASES_PAGE = APP_RELEASES_URL
 
 /** 最近一次经 API 拿到的结果，下载时直接用它的安装包信息，不必再查一次 */
 let lastApiResult: UpdateCheckResult | null = null
-
-/** 去掉 tag 常见前缀，`v1.0.3` / `V1.0.3` / `release-1.0.3` 都归一成 `1.0.3` */
-function normalizeVersion(raw: string): string {
-  return (raw || '').trim().replace(/^(v|version|release)[-_\s]*/i, '')
-}
-
-/**
- * 语义化版本比较，返回 a-b 的符号。
- * 数字段逐位比较；带 -beta 之类预发布标记的一方在数字段相同时视为更旧。
- */
-function compareVersions(a: string, b: string): number {
-  const split = (v: string): { nums: number[]; pre: string } => {
-    const [core, ...rest] = normalizeVersion(v).split('-')
-    return {
-      nums: core.split('.').map((n) => Number.parseInt(n, 10) || 0),
-      pre: rest.join('-')
-    }
-  }
-  const left = split(a)
-  const right = split(b)
-  const len = Math.max(left.nums.length, right.nums.length)
-  for (let i = 0; i < len; i++) {
-    const diff = (left.nums[i] ?? 0) - (right.nums[i] ?? 0)
-    if (diff !== 0) return diff > 0 ? 1 : -1
-  }
-  if (left.pre === right.pre) return 0
-  if (!left.pre) return 1
-  if (!right.pre) return -1
-  return left.pre > right.pre ? 1 : -1
-}
 
 class UpdateSourceError extends Error {
   constructor(
@@ -149,12 +70,12 @@ function friendlyNetworkError(error: unknown): Error {
   const code = nestedErrorCode(error)
   const raw = errorMessage(error)
   if (/abort|timeout|timed out|UND_ERR_CONNECT_TIMEOUT/i.test(`${raw} ${code}`)) {
-    return new Error('连接 GitHub 超时，请检查网络或代理设置后重试')
+    return new Error('The GitHub connection timed out. Check your network or proxy and try again.')
   }
   if (isRetryableTransport(error)) {
-    return new Error(`无法连接 GitHub，请检查网络或代理设置${code ? `（${code}）` : ''}`)
+    return new Error(`Could not connect to GitHub. Check your network or proxy.${code ? `（${code}）` : ''}`)
   }
-  return new Error(raw || '检查更新失败，请稍后重试')
+  return new Error(raw || 'Could not check for updates. Try again later.')
 }
 
 async function checkViaApi(current: string): Promise<UpdateCheckResult> {
@@ -163,28 +84,29 @@ async function checkViaApi(current: string): Promise<UpdateCheckResult> {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
       // GitHub API 拒绝没有 UA 的请求
-      'User-Agent': `kiro-manager-lite/${current}`
+      'User-Agent': `kiro-desk/${current}`
     },
     timeoutMs: 10_000
   })
 
   if (!res.ok) {
     if (res.status === 404) {
-      throw new UpdateSourceError('仓库还没有发布任何版本', false, false)
+      throw new UpdateSourceError('No releases have been published yet.', false, false)
     }
     if (res.status === 403) {
-      throw new UpdateSourceError('GitHub 接口访问频率受限', false)
+      throw new UpdateSourceError('GitHub API rate limit reached. Try again later.', false)
     }
     throw new UpdateSourceError(
-      `GitHub 接口返回 ${res.status}`,
+      `GitHub API returned ${res.status}`,
       RETRYABLE_STATUS.has(res.status)
     )
   }
 
   const release = await res.json<GithubRelease>()
+  if (release.draft || release.prerelease) throw new UpdateSourceError('No stable release is available yet.', false, false)
   const latest = normalizeVersion(release.tag_name || '')
-  if (!latest) throw new UpdateSourceError('未能解析 GitHub API 返回的版本号', false)
-  const result = { ...resultOf(current, latest, release), asset: pickAsset(release, latest) }
+  if (!latest) throw new UpdateSourceError('GitHub returned an invalid release version.', false)
+  const result = { ...resultOf(current, latest, release), asset: pickUpdateAsset(release, latest) }
   lastApiResult = result
   return result
 }
@@ -205,11 +127,11 @@ export async function resolveUpdateAsset(version: string): Promise<UpdateAsset> 
     }
   }
   if (result.latest !== version) {
-    throw new Error(`最新版本已变为 v${result.latest}，请重新检查更新`)
+    throw new Error(`The latest version is now v${result.latest}. Check for updates again.`)
   }
-  if (!result.hasUpdate) throw new Error('当前已是最新版本')
+  if (!result.hasUpdate) throw new Error('You are already using the latest version.')
   if (!result.asset) {
-    throw new Error('这个版本没有当前系统可用的安装包，请前往 GitHub 手动下载')
+    throw new Error('No verified installer is available for this platform. Open GitHub for downloads.')
   }
   return result.asset
 }
@@ -223,24 +145,26 @@ async function checkViaReleasePage(current: string): Promise<UpdateCheckResult> 
   const res = await httpRequest(LATEST_PAGE, {
     headers: {
       Accept: 'text/html',
-      'User-Agent': `kiro-manager-lite/${current}`
+      'User-Agent': `kiro-desk/${current}`
     },
     timeoutMs: 12_000
   })
   if (!res.ok) {
-    if (res.status === 404) throw new Error('仓库还没有发布任何版本')
-    throw new Error(`GitHub Releases 页面返回 ${res.status}`)
+    if (res.status === 404) throw new Error('No releases have been published yet.')
+    throw new Error(`GitHub Releases returned ${res.status}`)
   }
 
   let tag = ''
   try {
-    const match = new URL(res.url).pathname.match(/\/releases\/tag\/([^/]+)/)
+    const page = new URL(res.url)
+    if (!page.href.startsWith(`${APP_REPOSITORY_URL}/releases/tag/`)) throw new Error('Unexpected release redirect.')
+    const match = page.pathname.match(/\/releases\/tag\/([^/]+)/)
     tag = match ? decodeURIComponent(match[1]) : ''
   } catch {
     // URL 异常统一落到下面的可读错误。
   }
   const latest = normalizeVersion(tag)
-  if (!latest) throw new Error('未能从 GitHub Releases 页面识别最新版本')
+  if (!latest) throw new Error('Could not identify the latest release version.')
   return resultOf(current, latest, { tag_name: tag })
 }
 

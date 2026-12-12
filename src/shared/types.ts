@@ -874,6 +874,22 @@ export interface ExportBundle {
 // ============================================
 
 /** 「自动同意 AI 操作（命令 / 文件 / 网络）」涉及的一种配置机制 */
+export interface ModelRetryStatus {
+  enabled: boolean
+  /** Saved intent survives replacement of the Kiro extension during an update. */
+  desiredEnabled: boolean
+  autoRepairEnabled: boolean
+  compatible: boolean
+  writable: boolean
+  mode: 'off' | 'retry' | 'legacy' | 'unsupported'
+  maxRetries: number
+  version?: string
+  extensionPath?: string
+  reason?: string
+  repairState: 'idle' | 'watching' | 'waiting' | 'blocked'
+  lastAppliedAt?: string
+}
+
 export interface ShellAutoApproveTarget {
   /**
    * trustedCommands：Kiro IDE settings.json 的 kiroAgent.trustedCommands，

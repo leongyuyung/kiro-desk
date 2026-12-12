@@ -34,7 +34,7 @@ export function maskEmail(email: string): string {
     const prefix = hash.slice(0, 10)
     head = `${prefix.slice(0, 2)}******${prefix.slice(8, 10)}`
   } else {
-    // 防御性分支：preload 正常注入时不会走到，
+    // 防御性分支：preload Healthy注入时不会走到，
     // 万一 md5 缺失也不能把邮箱原文露出去
     const name = email.split('@')[0] ?? ''
     head = `${name.slice(0, 2)}${'*'.repeat(Math.max(3, name.length - 2))}`
@@ -69,8 +69,8 @@ export function formatCredits(value: number | undefined, precision = false): str
 export function formatCreditsGrouped(value: number | undefined, precision = false): string {
   if (value == null || Number.isNaN(value)) return '-'
   return precision
-    ? value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : Math.round(value).toLocaleString()
+    ? value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : Math.round(value).toLocaleString('en-US')
 }
 
 /**
@@ -103,7 +103,7 @@ export function formatCreditsPair(
  * nowMs 显式传入，便于配合响应式时钟在跨天后自动切换格式。
  */
 export function formatCheckedAt(ts?: number, nowMs: number = Date.now()): string {
-  if (!ts) return '从未'
+  if (!ts) return 'Never'
   const date = new Date(ts)
   if (Number.isNaN(date.getTime())) return '-'
 
@@ -142,7 +142,7 @@ export function formatDateTime(ts?: number | string): string {
   if (!ts) return '-'
   const date = new Date(ts)
   if (Number.isNaN(date.getTime())) return '-'
-  return date.toLocaleString('zh-CN', { hour12: false })
+  return date.toLocaleString('en-US', { hour12: false })
 }
 
 /** 日志行用的时间戳：MM-DD HH:mm:ss.SSS，毫秒能看出同一批请求的先后 */
@@ -166,11 +166,11 @@ export function formatBytes(bytes: number): string {
 }
 
 export const STATUS_META: Record<AccountStatus, { text: string; color: string }> = {
-  active: { text: '正常', color: 'green' },
-  expired: { text: '已过期', color: 'orange' },
-  error: { text: '异常', color: 'red' },
-  banned: { text: '已封禁', color: 'volcano' },
-  unknown: { text: '未检查', color: 'default' }
+  active: { text: 'Healthy', color: 'green' },
+  expired: { text: 'Expired', color: 'orange' },
+  error: { text: 'Error', color: 'red' },
+  banned: { text: 'Banned', color: 'volcano' },
+  unknown: { text: 'Unchecked', color: 'default' }
 }
 
 export const SUBSCRIPTION_META: Record<SubscriptionType, { text: string; color: string }> = {
@@ -206,9 +206,9 @@ export function subscriptionLabel(subscription: {
 
 /** API Key 的检查状态：卡片标签与筛选 chip 共用 */
 export const KEY_STATUS_META: Record<KeyStatus, { text: string; color: string }> = {
-  normal: { text: '正常', color: 'green' },
-  error: { text: '异常', color: 'red' },
-  unchecked: { text: '未检查', color: 'default' }
+  normal: { text: 'Healthy', color: 'green' },
+  error: { text: 'Error', color: 'red' },
+  unchecked: { text: 'Unchecked', color: 'default' }
 }
 
 export const IDP_META: Record<IdpType, { text: string; color: string }> = {
@@ -226,7 +226,7 @@ export function usageColor(percent: number): string {
 
 /** Access Token 剩余时间的归一结果，文案与配色由各展示处自行决定 */
 interface TokenLife {
-  /** unknown = 没有过期时间；expired = 已过期 */
+  /** unknown = 没有过期时间；expired = Expired */
   state: 'unknown' | 'expired' | 'minutes' | 'hours'
   /** 剩余分钟数，state 为 minutes 时使用 */
   minutes: number
@@ -246,7 +246,7 @@ export function tokenLife(expiresAt?: number, rounding: 'floor' | 'round' = 'flo
 
   const minutes =
     rounding === 'round' ? Math.round(remaining / 60_000) : Math.floor(remaining / 60_000)
-  // 四舍五入到 0 说明只剩几十秒，按已过期处理，避免出现「0 分钟」
+  // 四舍五入到 0 说明只剩几十秒，按Expired处理，避免出现「0 分钟」
   if (rounding === 'round' && minutes <= 0) return { state: 'expired', minutes: 0, hours: 0 }
   if (minutes < 60) return { state: 'minutes', minutes, hours: 0 }
   return { state: 'hours', minutes, hours: Math.floor(minutes / 60) }

@@ -306,7 +306,7 @@ export function buildImportItemsJson(items: AccountImportItem[]): string {
 
 /** 失败账号导出文件名：kiro-failed-时间戳-N个.json */
 export function failedItemsFilename(count: number): string {
-  return `kiro-failed-${exportStamp()}-${count}个.json`
+  return `kiro-failed-${exportStamp()}-${count}.json`
 }
 
 export interface ExportOptions {
@@ -412,7 +412,11 @@ export function buildExportContent(
         accounts: accounts.map(({ isActive: _isActive, ...rest }) =>
           includeCredentials
             ? rest
-            : { ...rest, password: undefined, credentials: { ...rest.credentials, accessToken: '', refreshToken: '' } }
+            : {
+                ...rest,
+                password: undefined,
+                credentials: { ...rest.credentials, accessToken: '', refreshToken: '', clientSecret: undefined }
+              }
         ),
         ...(usedGroups.length ? { groups: usedGroups } : {})
       }

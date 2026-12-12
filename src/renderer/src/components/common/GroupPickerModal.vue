@@ -29,7 +29,7 @@ const props = defineProps<{
 /** 保存 / 移出后的提示只停留 1.5 秒，默认 3 秒太久 */
 const TOAST_SECONDS = 1.5
 
-const title = computed(() => `设置分组（${props.ids.length}个${props.titleEntity ?? props.entity}）`)
+const title = computed(() => `Set groups (${props.ids.length} ${props.titleEntity ?? props.entity})`)
 
 const emit = defineEmits<{
   close: []
@@ -61,31 +61,31 @@ watch(groups, (list) => {
 const canSubmit = computed(() => single.value || picked.value.length > 0)
 
 async function submit(): Promise<void> {
-  if (!props.ids.length) return void message.info(`没有选中的${props.entity}`)
+  if (!props.ids.length) return void message.info(`No ${props.entity} selected`)
   if (!canSubmit.value) return void emit('close')
   const res = await props.api.assign(props.ids, picked.value)
   if (res.error) return void message.error(res.error)
   if (!picked.value.length) {
-    message.success(`已将 ${res.changed} 个${props.entity}移出分组`, TOAST_SECONDS)
+    message.success(`Removed ${res.changed} ${props.entity} from groups`, TOAST_SECONDS)
   } else {
     const names = groups.value.filter((g) => picked.value.includes(g.id)).map((g) => `「${g.name}」`)
-    message.success(`已将 ${res.changed} 个${props.entity}设置为 ${names.join('、')}`, TOAST_SECONDS)
+    message.success(`Assigned ${res.changed} ${props.entity} to ${names.join(', ')}`, TOAST_SECONDS)
   }
   emit('close')
 }
 
 /** 移出分组：把所选条目变回未分组，二次确认 */
 function confirmUnassign(): void {
-  if (!props.ids.length) return void message.info(`没有选中的${props.entity}`)
+  if (!props.ids.length) return void message.info(`No ${props.entity} selected`)
   confirmDanger({
-    title: '移出分组',
-    content: `确认将所选 ${props.ids.length} 个${props.entity}移出分组？${props.entity}本身与分组都不会被删除。`,
-    okText: '移出分组',
+    title: 'Remove from groups',
+    content: `Remove ${props.ids.length} selected ${props.entity} from groups? The items and groups will not be deleted.`,
+    okText: 'Remove from groups',
     zIndex: SUB_POPUP_Z_INDEX,
     onOk: async () => {
       const res = await props.api.assign(props.ids, [])
       if (res.error) return void message.error(res.error)
-      message.success(`已将 ${res.changed} 个${props.entity}移出分组`, TOAST_SECONDS)
+      message.success(`Removed ${res.changed} ${props.entity} from groups`, TOAST_SECONDS)
       emit('close')
     }
   })
@@ -105,21 +105,21 @@ function confirmUnassign(): void {
       <div class="picker-footer">
         <a-button @click="emit('manage')">
           <template #icon><SettingOutlined /></template>
-          管理分组
+          Manage groups
         </a-button>
         <a-button danger :disabled="!props.ids.length" @click="confirmUnassign">
-          移出分组（{{ props.ids.length }}）
+          Remove from groups({{ props.ids.length }})
         </a-button>
         <span class="footer-spacer" />
-        <a-button @click="emit('close')">取消</a-button>
+        <a-button @click="emit('close')">Cancel</a-button>
         <a-button type="primary" :disabled="!canSubmit" @click="submit">
-          保存{{ picked.length ? `（${picked.length}）` : '' }}
+          Save{{ picked.length ? ` (${picked.length})` : '' }}
         </a-button>
       </div>
     </template>
 
     <p class="muted tip">
-      可多选。保存后，所选 {{ props.ids.length }} 个{{ props.entity }}的分组会替换为选中的这些分组。
+      Select one or more groups. Saving replaces the groups assigned to {{ props.ids.length }} selected {{ props.entity }}.
     </p>
 
     <GroupGrid
@@ -131,7 +131,7 @@ function confirmUnassign(): void {
       :rows="10"
       @select="toggle"
     />
-    <GroupEmpty v-else text="还没有分组，点左下角「管理分组」新建" height="432px" />
+    <GroupEmpty v-else text="No groups yet. Select Manage groups to create one." height="432px" />
   </a-modal>
 </template>
 

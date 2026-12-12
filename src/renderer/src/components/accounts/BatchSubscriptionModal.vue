@@ -69,7 +69,7 @@ const { running, aborted, stat, started, start, abort, stopSilently } = useBatch
       row.url = res.data.url
     } else {
       row.state = 'fail'
-      row.error = res.error || '生成订阅链接失败'
+      row.error = res.error || 'Could not create subscription link'
     }
   }
 })
@@ -92,7 +92,7 @@ function email(account: Account): string {
 }
 
 function priceText(plan: SubscriptionPlan): string {
-  if (plan.amount <= 0) return '免费'
+  if (plan.amount <= 0) return 'Free'
   return `${plan.currency === 'USD' ? '$' : ''}${plan.amount}${plan.currency === 'USD' ? '' : ` ${plan.currency}`}`
 }
 
@@ -102,7 +102,7 @@ async function loadPlans(): Promise<void> {
   plansError.value = ''
   if (!first) {
     plansLoading.value = false
-    plansError.value = '没有选中的账号'
+    plansError.value = 'No accounts selected'
     return
   }
   plansLoading.value = true
@@ -110,13 +110,13 @@ async function loadPlans(): Promise<void> {
     const account = await freshAccount(first, (v) => (refreshingToken.value = v))
     const res = await window.api.listSubscriptionPlans(toPlain(account))
     if (!res.success || !res.data) {
-      plansError.value = res.error || '查询订阅档位失败'
+      plansError.value = res.error || 'Could not load subscription plans'
       return
     }
     // 免费档没有结算链接，不列出来
     plans.value = res.data.filter((plan) => plan.amount > 0)
     planType.value = plans.value[0]?.subscriptionType ?? ''
-    if (!plans.value.length) plansError.value = '接口没有返回可开通的订阅档位'
+    if (!plans.value.length) plansError.value = 'No subscription plans available'
   } catch (cause) {
     plansError.value = errorMessage(cause)
   } finally {
@@ -138,8 +138,8 @@ function onPlanChange(): void {
 /** 用内置浏览器打开结算页，窗口标题带上账号，几个账号同时开也分得清 */
 async function openUrl(row: Row): Promise<void> {
   if (!row.url) return
-  const res = await window.api.openInAppBrowser(row.url, `订阅 ${planTitle.value} - ${row.account.email}`)
-  if (!res.success) message.error(res.error || '打开链接失败')
+  const res = await window.api.openInAppBrowser(row.url, `Subscribe to ${planTitle.value} for ${row.account.email}`)
+  if (!res.success) message.error(res.error || 'Could not open link')
 }
 
 /**
@@ -153,7 +153,7 @@ async function download(kind: 'txt' | 'xlsx'): Promise<void> {
 
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
   const plan = planTitle.value.replace(/[^\w+]+/g, '_') || 'plan'
-  const filename = `subscription-${plan}-${rows.length}个-${stamp}.${kind}`
+  const filename = `subscription-${plan}-${rows.length}-${stamp}.${kind}`
 
   const res =
     kind === 'txt'
@@ -163,19 +163,19 @@ async function download(kind: 'txt' | 'xlsx'): Promise<void> {
         )
       : await window.api.exportToXlsx(
           {
-            name: '订阅链接',
+            name: 'Subscription link',
             columns: [
-              { title: '邮箱', width: 36 },
+              { title: 'Email', width: 36 },
               // Stripe 结算链接很长，列宽给大些，打开就能看到一长段
-              { title: '订阅链接', width: 180, format: 'link' }
+              { title: 'Subscription link', width: 180, format: 'link' }
             ],
             rows: rows.map((row) => [row.account.email, row.url ?? null])
           },
           filename
         )
 
-  if (!res.success) return void message.error(res.error || '下载失败')
-  if (res.data?.saved) message.success(`已导出 ${rows.length} 个订阅链接`)
+  if (!res.success) return void message.error(res.error || 'Download failed')
+  if (res.data?.saved) message.success(`Exported subscription links (${rows.length})`)
 }
 
 function close(): void {
@@ -187,24 +187,24 @@ function close(): void {
 <template>
   <a-modal :open="true" width="760px" centered :footer="null" :mask-closable="!running" @cancel="close">
     <template #title>
-      <span class="title"><CrownOutlined />批量生成订阅链接</span>
+      <span class="title">Create subscription links in bulk</span>
     </template>
 
     <!-- 档位查回来之前只显示加载 / 失败态，与单个订阅管理弹窗一致；查到后再显示档位与账号列表 -->
     <div v-if="plansLoading" class="stage">
       <a-spin size="large" />
       <span class="stage-text muted">
-        {{ refreshingToken ? '正在为第一个账号续期 Token…' : '正在用第一个账号查询可开通的订阅档位…' }}
+        {{ refreshingToken ? 'Renewing the first account’s token…' : 'Checking plans for the first account…' }}
       </span>
     </div>
     <div v-else-if="plansError" class="stage">
-      <a-result status="error" title="订阅档位查询失败" :sub-title="plansError">
+      <a-result status="error" title="Could not load subscription plans" :sub-title="plansError">
         <template #extra>
           <a-space>
-            <a-button @click="close">关闭</a-button>
+            <a-button @click="close">Close</a-button>
             <a-button type="primary" @click="loadPlans">
               <template #icon><ReloadOutlined /></template>
-              重试
+              Try again
             </a-button>
           </a-space>
         </template>
@@ -215,11 +215,11 @@ function close(): void {
       type="info"
       show-icon
       style="margin-bottom: 12px"
-      message="为每个账号生成所选档位的 Stripe 订阅链接，按列表顺序逐个生成，单个失败不影响后续账号；已有订阅的账号会判为失败。链接需要在浏览器里打开完成支付。"
+      message="Creates one Stripe subscription link per account and continues after errors. Existing subscribers appear as failed. Open a link in your browser to complete payment."
     />
 
     <div class="plan-bar">
-      <span class="plan-label">订阅类型</span>
+      <span class="plan-label">Plan</span>
       <a-select
         v-model:value="planType"
         :disabled="running"
@@ -233,13 +233,13 @@ function close(): void {
     </div>
 
     <div class="summary">
-      <span class="count-text">共 {{ stat.total }} 个账号</span>
-      <a-tag v-if="stat.ok" color="green" :bordered="false">成功 {{ stat.ok }}</a-tag>
-      <a-tag v-if="stat.fail" color="red" :bordered="false">失败 {{ stat.fail }}</a-tag>
-      <a-tag v-if="stat.pending" :bordered="false">未生成 {{ stat.pending }}</a-tag>
+      <span class="count-text">{{ stat.total }} accounts</span>
+      <a-tag v-if="stat.ok" color="green" :bordered="false">Succeeded {{ stat.ok }}</a-tag>
+      <a-tag v-if="stat.fail" color="red" :bordered="false">Failed {{ stat.fail }}</a-tag>
+      <a-tag v-if="stat.pending" :bordered="false">Pending {{ stat.pending }}</a-tag>
       <span class="spacer" />
       <span v-if="running" class="count-text">
-        正在生成 {{ stat.ok + stat.fail + 1 }}/{{ stat.total }}
+        Creating {{ stat.ok + stat.fail + 1 }}/{{ stat.total }}
       </span>
     </div>
 
@@ -262,22 +262,22 @@ function close(): void {
         </div>
         <div class="kal-batch-row-state">
           <template v-if="row.state === 'pending'">
-            <span class="muted">等待生成</span>
+            <span class="muted">Pending</span>
           </template>
           <template v-else-if="row.state === 'running'">
             <a-spin size="small" />
-            <span class="running-text">生成中</span>
+            <span class="running-text">Creating</span>
           </template>
           <template v-else-if="row.state === 'ok'">
             <CheckCircleFilled class="ok-icon" />
-            <span class="ok-text">已生成</span>
-            <a-tooltip title="用内置浏览器打开">
+            <span class="ok-text">Created</span>
+            <a-tooltip title="Open in the built-in browser">
               <a-button type="text" size="small" class="row-icon" @click="openUrl(row)">
                 <template #icon><GlobalOutlined /></template>
               </a-button>
             </a-tooltip>
-            <a-tooltip title="复制订阅链接">
-              <a-button type="text" size="small" class="row-icon" @click="copyText(row.url!, '已复制订阅链接')">
+            <a-tooltip title="Copy subscription link">
+              <a-button type="text" size="small" class="row-icon" @click="copyText(row.url!, 'Subscription link copied')">
                 <template #icon><CopyOutlined /></template>
               </a-button>
             </a-tooltip>
@@ -295,27 +295,27 @@ function close(): void {
       <a-space-compact :size="settingsStore.compactSize">
         <a-button :disabled="noDownload" @click="download('txt')">
           <template #icon><DownloadOutlined /></template>
-          下载 txt（{{ got.length }}）
+          Download TXT ({{ got.length }})
         </a-button>
         <a-dropdown v-model:open="moreOpen" :disabled="noDownload" placement="topRight" :trigger="['click']">
-          <a-button :disabled="noDownload" aria-label="选择下载格式">
+          <a-button :disabled="noDownload" aria-label="Choose download format">
             <template #icon><DownOutlined /></template>
           </a-button>
           <template #overlay>
             <a-menu @click="onMorePick">
               <a-menu-item key="xlsx">
                 <FileExcelOutlined />
-                下载 xlsx（{{ got.length }}）
+                Download XLSX ({{ got.length }})
               </a-menu-item>
             </a-menu>
           </template>
         </a-dropdown>
       </a-space-compact>
       <span class="spacer" />
-      <a-button @click="close">关闭</a-button>
+      <a-button @click="close">Close</a-button>
       <a-button v-if="running" danger :loading="aborted" @click="abort">
         <template v-if="!aborted" #icon><StopOutlined /></template>
-        {{ aborted ? '正在中止' : '中止' }}
+        {{ aborted ? 'Stopping' : 'Stop' }}
       </a-button>
       <a-button
         v-else
@@ -324,7 +324,7 @@ function close(): void {
         @click="start"
       >
         <template #icon><CrownOutlined /></template>
-        {{ started && stat.fail ? '重试失败项' : '开始生成' }}
+        {{ started && stat.fail ? 'Retry failed accounts' : 'Create links' }}
       </a-button>
     </div>
     </template>

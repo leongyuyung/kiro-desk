@@ -140,7 +140,7 @@ async function start(): Promise<void> {
         keysStore.applyChatResult(row.id)
       } else {
         row.state = 'fail'
-        row.detail = response.error || '测活失败'
+        row.detail = response.error || 'Key test failed'
         keysStore.applyChatResult(row.id, row.detail)
       }
     } catch (cause) {
@@ -180,28 +180,28 @@ function close(): void {
     @cancel="close"
   >
     <template #title>
-      <span class="title"><ThunderboltOutlined />API Key 批量测活</span>
+      <span class="title">Test API keys</span>
     </template>
 
     <a-alert type="warning" show-icon style="margin-bottom: 12px">
-      <template #message>批量测活会对每个 Key 发起一次真实对话，可能消耗额度</template>
+      <template #message>This runs one live request per key and may use credits.</template>
       <template #description>
-        额度只会被真正可用的 Key 消耗（每个计一次请求，提示词已压到最短）；
-        已失效或被封禁的 Key 会被上游直接拒绝，不产生消耗。
-        为避免被判为异常活动，这里按列表顺序逐个测试。
+        Each working key makes one short request.
+        Expired or suspended keys are rejected without using credits.
+        Keys are tested one at a time in list order.
       </template>
     </a-alert>
 
     <div class="summary">
-      <span class="count-text">共 {{ stat.total }} 个</span>
-      <a-tag v-if="stat.ok" color="green" :bordered="false">可用 {{ stat.ok }}</a-tag>
-      <a-tag v-if="stat.fail" color="red" :bordered="false">失败 {{ stat.fail }}</a-tag>
-      <a-tag v-if="stat.pending" :bordered="false">未测 {{ stat.pending }}</a-tag>
+      <span class="count-text">{{ stat.total }} keys</span>
+      <a-tag v-if="stat.ok" color="green" :bordered="false">Passed {{ stat.ok }}</a-tag>
+      <a-tag v-if="stat.fail" color="red" :bordered="false">Failed {{ stat.fail }}</a-tag>
+      <a-tag v-if="stat.pending" :bordered="false">Pending {{ stat.pending }}</a-tag>
       <span class="spacer" />
       <span v-if="running" class="count-text">
-        正在测活 {{ stat.total - stat.pending }}/{{ stat.total }}
+        Testing {{ stat.total - stat.pending }}/{{ stat.total }}
       </span>
-      <span v-else-if="finished" class="count-text">已完成</span>
+      <span v-else-if="finished" class="count-text">Finished</span>
     </div>
 
     <div ref="listRef" class="row-list">
@@ -218,15 +218,15 @@ function close(): void {
         </div>
         <div class="row-state">
           <template v-if="row.state === 'pending'">
-            <span class="muted">等待测活</span>
+            <span class="muted">Pending</span>
           </template>
           <template v-else-if="row.state === 'testing'">
             <a-spin size="small" />
-            <span class="testing-text">测活中</span>
+            <span class="testing-text">Testing</span>
           </template>
           <template v-else-if="row.state === 'ok'">
             <CheckCircleFilled class="ok-icon" />
-            <span class="ok-text">可用</span>
+            <span class="ok-text">Passed</span>
             <span class="muted">{{ row.detail }}</span>
           </template>
           <template v-else>
@@ -235,17 +235,17 @@ function close(): void {
           </template>
         </div>
       </div>
-      <a-empty v-if="!rows.length" description="还没有添加 API Key" />
+      <a-empty v-if="!rows.length" description="No API keys yet" />
     </div>
 
     <a-space style="width: 100%; justify-content: flex-end; margin-top: 16px">
-      <a-button @click="close">关闭</a-button>
+      <a-button @click="close">Close</a-button>
       <a-button v-if="running" danger @click="abort">
-        <template #icon><StopOutlined /></template>中止
+        <template #icon><StopOutlined /></template>Stop
       </a-button>
       <a-button v-else type="primary" :disabled="!rows.length" @click="start">
         <template #icon><ThunderboltOutlined /></template>
-        {{ finished ? '重新测活' : '开始测活' }}
+        {{ finished ? 'Test again' : 'Start test' }}
       </a-button>
     </a-space>
   </a-modal>

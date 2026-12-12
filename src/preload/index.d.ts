@@ -60,6 +60,7 @@ import type {
   SiteTestId,
   SiteTestResult,
   ShellAutoApproveStatus,
+  ModelRetryStatus,
   ShellAutoApproveTarget,
   SocialCallbackPayload,
   LogQuery,
@@ -280,9 +281,11 @@ export interface Api {
   /** 中断下载；已下好未安装的一并丢弃 */
   cancelUpdate: () => Promise<IpcResult<UpdateProgress>>
   /** 拉起安装助手并退出应用（开发模式同样真实执行） */
-  installUpdate: () => Promise<IpcResult<{ quitting: boolean }>>
+  installUpdate: (version: string) => Promise<IpcResult<{ quitting: boolean }>>
   onUpdateProgress: (handler: (progress: UpdateProgress) => void) => () => void
   getShellAutoApproveStatus: () => Promise<IpcResult<ShellAutoApproveStatus>>
+  getModelRetryStatus: () => Promise<IpcResult<ModelRetryStatus>>
+  setModelRetry: (enabled: boolean, maxRetries: number) => Promise<IpcResult<ModelRetryStatus>>
   enableShellAutoApprove: () => Promise<IpcResult<ShellAutoApproveStatus>>
   disableShellAutoApprove: () => Promise<IpcResult<ShellAutoApproveStatus>>
   /** 在文件管理器里定位对应机制的配置文件 */

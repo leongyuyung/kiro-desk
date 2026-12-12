@@ -12,7 +12,7 @@ import { spawnSync } from 'child_process'
 import { existsSync } from 'fs'
 
 const extra = process.argv.slice(2)
-const APP = 'Kiro Manager Lite.app'
+const APP = 'Kiro Desk.app'
 
 function builder(args) {
   const result = spawnSync('npx', ['electron-builder', ...args, ...extra], { stdio: 'inherit' })

@@ -7,5 +7,8 @@ import router from './router'
 // reset.css 是静态样式基线，与按需加载无关，需要全局引入。
 import 'ant-design-vue/dist/reset.css'
 import './assets/styles.css'
+import './assets/desk.css'
+import './assets/credential-browser.css'
+import './assets/motion.css'
 
 createApp(App).use(createPinia()).use(router).mount('#app')

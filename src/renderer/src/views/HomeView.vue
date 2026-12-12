@@ -1,277 +1,186 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, type Component } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { APP_TAGLINE } from '@/utils/appInfo'
-import {
-  CheckCircleOutlined,
-  KeyOutlined,
-  ReloadOutlined,
-  SafetyCertificateOutlined,
-  TeamOutlined,
-  ThunderboltOutlined,
-  WarningOutlined
-} from '@ant-design/icons-vue'
-import kiroLogo from '@/assets/kiro-logo.png'
-import { useAccountsStore } from '@/stores/accounts'
-import { useSettingsStore } from '@/stores/settings'
-import { useKeysStore } from '@/stores/keys'
-import {
-  IDP_META,
-  KEY_STATUS_META,
-  STATUS_META,
-  formatCheckedAt,
-  formatCreditsPair,
-  formatDateTime,
-  subscriptionLabel,
-  subscriptionMeta,
-  tokenLife
-} from '@/utils/format'
-import { groupsOfItem } from '@/utils/groups'
-import { now as clock } from '@/utils/now'
-import { displayEmail, displayKey, displayName as accountName, displayNote } from '@/utils/display'
-import { keyDaysRemaining, keyIssue, keyStatusKey, keyTier, keyUsageRatio } from '@/utils/keyEntry'
-import { maskGroupName, usePrivacy } from '@/composables/usePrivacy'
-import { regionLabel } from '@shared/regions'
-import HomeActiveCard, { type HomeCardData } from '@/components/home/HomeActiveCard.vue'
-import QuotaStatsCard, { sumQuota } from '@/components/home/QuotaStatsCard.vue'
 import AccountDetailDrawer from '@/components/accounts/AccountDetailDrawer.vue'
+import { sumQuota } from '@/components/home/QuotaStatsCard.vue'
 import ApiKeyDetailDrawer from '@/components/keys/ApiKeyDetailDrawer.vue'
 import ApiKeyTestModal from '@/components/keys/ApiKeyTestModal.vue'
-import type { AccountFilter, AccountLoginAction } from '@/stores/accounts'
+import { usePrivacy } from '@/composables/usePrivacy'
+import { useAccountsStore, type AccountLoginAction } from '@/stores/accounts'
+import { useKeysStore } from '@/stores/keys'
+import { useSettingsStore } from '@/stores/settings'
+import { displayEmail, displayKey, displayName, displayNote } from '@/utils/display'
+import { formatCreditsGrouped } from '@/utils/format'
+import { keyStatusKey } from '@/utils/keyEntry'
 import type { Account, KeyEntry } from '@shared/types'
+
+const AddAccountModal = defineAsyncComponent(() => import('@/components/accounts/AddAccountModal.vue'))
+const AddApiKeyModal = defineAsyncComponent(() => import('@/components/keys/AddApiKeyModal.vue'))
+const ImportAccountsFileModal = defineAsyncComponent(() => import('@/components/accounts/ImportAccountsFileModal.vue'))
+const ImportAccountsTextModal = defineAsyncComponent(() => import('@/components/accounts/ImportAccountsTextModal.vue'))
 
 const router = useRouter()
 const accountsStore = useAccountsStore()
 const keysStore = useKeysStore()
 const settingsStore = useSettingsStore()
-
-const precision = computed(() => settingsStore.settings.usagePrecision)
-const active = computed(() => accountsStore.activeAccount)
-
-/**
- * 凭据统计：账号与 API Key 合在一起算，回收站里的都不计。
- * 正常 / 异常两端口径各自沿用列表页：账号看 status（异常 = 异常 + 封禁），
- * Key 看 keyStatusKey（异常 = 同步或测活报错）；未检查、已过期的两边都不算进这两项。
- */
-const credentialStats = computed(() => {
-  let accountNormal = 0
-  let accountAbnormal = 0
-  for (const a of accountsStore.liveAccounts) {
-    if (a.status === 'active') accountNormal++
-    else if (a.status === 'error' || a.status === 'banned') accountAbnormal++
-  }
-  let keyNormal = 0
-  let keyAbnormal = 0
-  for (const entry of keysStore.liveKeys) {
-    const s = keyStatusKey(entry)
-    if (s === 'normal') keyNormal++
-    else if (s === 'error') keyAbnormal++
-  }
-  const accounts = accountsStore.liveAccounts.length
-  const keys = keysStore.liveKeys.length
-  return { accounts, keys, accountNormal, accountAbnormal, keyNormal, keyAbnormal }
-})
-
-interface StatCard {
-  key: string
-  label: string
-  value: number
-  icon: Component
-  color: string
-  onClick?: () => void
-}
-
-const statCards = computed<StatCard[]>(() => {
-  const s = credentialStats.value
-  return [
-    {
-      key: 'total',
-      label: '凭据总数',
-      value: s.accounts + s.keys,
-      icon: SafetyCertificateOutlined,
-      color: '#722ed1'
-    },
-    {
-      key: 'accounts',
-      label: '账号数',
-      value: s.accounts,
-      icon: TeamOutlined,
-      color: '#1677ff',
-      onClick: () => jumpToAccounts({})
-    },
-    {
-      key: 'keys',
-      label: 'API Key 数',
-      value: s.keys,
-      icon: KeyOutlined,
-      color: '#13c2c2',
-      onClick: () => void router.push({ name: 'keys' })
-    },
-    {
-      key: 'normal',
-      label: '正常',
-      value: s.accountNormal + s.keyNormal,
-      icon: CheckCircleOutlined,
-      color: '#52c41a'
-    },
-    {
-      key: 'abnormal',
-      label: '异常',
-      value: s.accountAbnormal + s.keyAbnormal,
-      icon: WarningOutlined,
-      color: '#ff4d4f'
-    }
-  ]
-})
-
-/** 账户额度统计：只统计状态正常的账号，回收站里的不计 */
-const accountQuota = computed(() =>
-  sumQuota(
-    accountsStore.liveAccounts
-      .filter((a) => a.status === 'active')
-      .map((a) => ({ limit: a.usage.limit ?? 0, used: a.usage.current ?? 0 }))
-  )
-)
-
-/** API Key 额度统计：不算报错的 Key（额度数据不可信），回收站里的不计 */
-const keyQuota = computed(() =>
-  sumQuota(
-    keysStore.liveKeys
-      .filter((entry) => keyStatusKey(entry) !== 'error')
-      .map((entry) => ({ limit: entry.totalCredits ?? 0, used: entry.usedCredits ?? 0 }))
-  )
-)
-
-// ============ 当前使用：IDE 账号 / CLI 账号 / 网关 API Key ============
-const activeCli = computed(() => accountsStore.activeAccountCli)
-/** 网关开启且选中的 Key；网关没开时为空 */
-const gatewayKey = computed(() => keysStore.activeKey ?? null)
-
 const { maskAccount, maskKey } = usePrivacy()
 
-/** Token 剩余有效期，与账号卡片同一口径：不足 10 分钟标黄 */
-function tokenFoot(account: Account): { text: string; warn: boolean } {
-  const life = tokenLife(account.credentials.expiresAt, 'round')
-  if (life.state === 'unknown') return { text: 'Token 未知', warn: true }
-  if (life.state === 'expired') return { text: 'Token 已过期', warn: true }
-  if (life.state === 'minutes') return { text: `Token ${life.minutes} 分钟`, warn: life.minutes < 10 }
-  return { text: `Token ${life.hours} 小时`, warn: false }
+type CredentialKind = 'account' | 'key'
+type Status = { label: string; tone: 'healthy' | 'issue' | 'neutral' }
+type Selection = { kind: CredentialKind; id: string }
+
+interface CredentialRow extends Selection {
+  name: string
+  identifier: string
+  type: string
+  status: Status
+  remaining?: number
 }
 
-/** 分组标签：跟随打码设置 */
-function groupTags(names: string[], masked: boolean): HomeCardData['tags'] {
-  return names.map((name) => ({
-    text: masked ? maskGroupName() : name,
-    color: 'purple',
-    title: masked ? undefined : `分组：${name}`
+const accountStatuses: Record<Account['status'], Status> = {
+  active: { label: 'Healthy', tone: 'healthy' },
+  expired: { label: 'Expired', tone: 'issue' },
+  error: { label: 'Issue', tone: 'issue' },
+  banned: { label: 'Suspended', tone: 'issue' },
+  unknown: { label: 'Unchecked', tone: 'neutral' }
+}
+
+const keyStatuses: Record<ReturnType<typeof keyStatusKey>, Status> = {
+  normal: { label: 'Healthy', tone: 'healthy' },
+  error: { label: 'Issue', tone: 'issue' },
+  unchecked: { label: 'Unchecked', tone: 'neutral' }
+}
+
+const credentialQuery = ref('')
+const selection = ref<Selection | null>(null)
+const keyTestTarget = ref<KeyEntry | null>(null)
+const addAccountOpen = ref(false)
+const addKeyOpen = ref(false)
+const importFileOpen = ref(false)
+const importTextOpen = ref(false)
+const detecting = ref(false)
+const requestedBalanceSource = ref<'keys' | 'accounts'>('keys')
+const precision = computed(() => settingsStore.settings.usagePrecision)
+
+function credits(value: number | undefined): string {
+  return formatCreditsGrouped(value, precision.value)
+}
+
+function accountLabel(account: Account): string {
+  return displayName(account, maskAccount('nickname')) || 'Account'
+}
+
+function keyLabel(entry: KeyEntry): string {
+  return displayNote(entry.note, maskKey('note')) || 'API key'
+}
+
+function remainingCredits(limit?: number, used?: number): number | undefined {
+  if (limit == null || used == null || !Number.isFinite(limit) || !Number.isFinite(used) || limit <= 0) {
+    return undefined
+  }
+  return Math.max(0, limit - used)
+}
+
+const credentialRows = computed<CredentialRow[]>(() => [
+  ...keysStore.liveKeys.map((entry): CredentialRow => {
+    const status = keyStatuses[keyStatusKey(entry)]
+    return {
+      kind: 'key',
+      id: entry.id,
+      name: keyLabel(entry),
+      identifier: entry.key.length > 4 ? displayKey(entry.key, true) : '****',
+      type: 'API key',
+      status,
+      remaining: status.tone === 'issue' ? undefined : remainingCredits(entry.totalCredits, entry.usedCredits)
+    }
+  }),
+  ...accountsStore.liveAccounts.map((account): CredentialRow => ({
+    kind: 'account',
+    id: account.id,
+    name: accountLabel(account),
+    identifier: displayEmail(account.email, maskAccount('email')),
+    type: 'Account',
+    status: accountStatuses[account.status],
+    remaining: account.status === 'active' ? remainingCredits(account.usage.limit, account.usage.current) : undefined
   }))
-}
+])
 
-/**
- * 账号卡片的数据，字段与账户管理「卡片紧凑」一一对应。
- * 两端同号时两张卡都挂上 IDE / CLI 两个使用中标签，一眼看出是同一个号。
- */
-function accountCard(account: Account | null): HomeCardData | null {
-  if (!account) return null
-  const usage = account.usage
-  const status = STATUS_META[account.status]
-  const headTags: HomeCardData['headTags'] = []
-  if (account.isActive) headTags.push({ text: 'IDE 使用中', color: 'green' })
-  if (account.isActiveCli) headTags.push({ text: 'CLI 使用中', color: 'blue' })
-  headTags.push({ text: status.text, color: status.color })
-  const foot = tokenFoot(account)
-  const days = account.subscription.daysRemaining
-  return {
-    primary: displayEmail(account.email, maskAccount('email')),
-    secondary: accountName(account, maskAccount('nickname')),
-    note: displayNote(account.note, maskAccount('note')),
-    headTags,
-    tags: [
-      {
-        text: subscriptionLabel(account.subscription),
-        color: subscriptionMeta(account.subscription.type).color
-      },
-      { text: IDP_META[account.idp].text, color: IDP_META[account.idp].color },
-      ...groupTags(
-        groupsOfItem(account, accountsStore.groups).map((g) => g.name),
-        maskAccount('group')
-      )
-    ],
-    ratio: usage.percentUsed || 0,
-    usageText: formatCreditsPair(usage.current, usage.limit, precision.value),
-    updatedText: formatCheckedAt(account.lastCheckedAt, clock.value),
-    updatedTitle: `用量与积分更新于 ${formatDateTime(account.lastCheckedAt)}`,
-    footText: foot.text,
-    footWarn: foot.warn,
-    footExtra: days != null ? `订阅剩 ${days} 天` : undefined,
-    // IDE 使用中优先绿边，与账号列表里两端同号时的规则一致
-    borderColor: account.isActive ? '#52c41a' : '#1677ff',
-    error: account.lastError
-  }
-}
-
-const ideCard = computed(() => accountCard(active.value))
-const cliCard = computed(() => accountCard(activeCli.value))
-
-/** 网关 Key 卡片：对应 API Key 管理「卡片紧凑」，第一行 Key、第二行邮箱、第三行备注 */
-const keyCard = computed<HomeCardData | null>(() => {
-  const entry = gatewayKey.value
-  if (!entry) return null
-  const issue = keyIssue(entry)
-  const status = KEY_STATUS_META[issue ? 'error' : entry.lastCheckedAt ? 'normal' : 'unchecked']
-  const days = keyDaysRemaining(entry)
-  return {
-    primary: displayKey(entry.key, maskKey('apiKey')),
-    secondary: entry.email ? displayEmail(entry.email, maskKey('email')) : undefined,
-    note: displayNote(entry.note, maskKey('note')),
-    headTags: [
-      { text: '网关使用中', color: 'purple' },
-      { text: status.text, color: status.color }
-    ],
-    tags: [
-      { text: entry.subscription || '等级未知', color: subscriptionMeta(keyTier(entry)).color },
-      { text: regionLabel(entry.region), color: 'default' },
-      ...groupTags(
-        groupsOfItem(entry, keysStore.groups).map((g) => g.name),
-        maskKey('group')
-      )
-    ],
-    ratio: keyUsageRatio(entry),
-    usageText: formatCreditsPair(entry.usedCredits, entry.totalCredits, precision.value),
-    updatedText: entry.lastCheckedAt ? formatCheckedAt(entry.lastCheckedAt, clock.value) : '尚未同步',
-    updatedTitle: entry.lastCheckedAt
-      ? `用量与积分更新于 ${formatDateTime(entry.lastCheckedAt)}`
-      : undefined,
-    footText: days != null ? `额度 ${days} 天后重置` : '重置时间未知',
-    borderColor: '#722ed1',
-    error: issue || undefined
-  }
+const visibleCredentials = computed(() => {
+  const query = credentialQuery.value.toLowerCase()
+  if (!query) return credentialRows.value
+  return credentialRows.value.filter((row) =>
+    [row.name, row.identifier, row.type, row.status.label].some((value) => value.toLowerCase().includes(query))
+  )
 })
 
-// ============ 详情抽屉 ============
-const accountDetail = ref<Account | null>(null)
-const keyDetail = ref<KeyEntry | null>(null)
-/** 抽屉里点在线测活：弹窗叠在抽屉上，抽屉保持打开 */
-const keyTestTarget = ref<KeyEntry | null>(null)
+const balanceSource = computed(() => !keysStore.liveKeys.length ? 'accounts'
+  : !accountsStore.liveAccounts.length ? 'keys' : requestedBalanceSource.value)
+const balance = computed(() => sumQuota(balanceSource.value === 'accounts'
+  ? accountsStore.liveAccounts.filter(account => account.status === 'active')
+    .map(account => ({ limit: account.usage.limit ?? 0, used: account.usage.current ?? 0 }))
+  : keysStore.liveKeys.filter(entry => keyStatusKey(entry) !== 'error')
+    .map(entry => ({ limit: entry.totalCredits ?? 0, used: entry.usedCredits ?? 0 }))))
+// Original Anybody advances at width 120 / weight 670 (2000 units/em), kerning off.
+// CSS normalizes its .688em ink to Bitcount's .60em digits. Fit both faces
+// against the wider value so switching themes keeps the same optical size.
+const anybodyAdvances: Record<string, number> = {
+  '$': 1501, ' ': 647, '0': 1431, '1': 1359, '2': 1463, '3': 1484,
+  '4': 1437, '5': 1448, '6': 1465, '7': 1327, '8': 1445, '9': 1460,
+  ',': 695, '.': 526, '-': 1119
+}
+const anybodyWidth = (text: string): number => [...text].reduce((sum, char) => sum + (anybodyAdvances[char] ?? 2000), 0) / 2000
+const balanceGlyphUnits = computed(() => {
+  const amount = credits(balance.value.available)
+  return Math.max(4.44, amount.length * .6 + 1.44,
+    (anybodyWidth(amount) + anybodyWidth('$$$ ') * .768) * (.6 / .688) + .04 * .768)
+})
 
-/** 抽屉里的「修改备注」在首页没有对应弹窗，跳到 API Key 管理页处理 */
-/**
- * 首页抽屉里的登录 / 退出：交给账户管理页执行（那里有安装检测、切号结果弹窗与卡片加载态），
- * 两处行为与状态完全一致。
- */
+
+const usagePercent = computed(() => balance.value.percentUsed.toFixed(2))
+
+const gateway = computed<Status>(() => {
+  const status = keysStore.status
+  if (!status) return { label: 'Gateway status unknown', tone: 'neutral' }
+  if (status.running) return { label: 'Gateway running', tone: 'healthy' }
+  if (status.enabled) return { label: 'Gateway unavailable', tone: 'issue' }
+  return { label: 'Gateway off', tone: 'neutral' }
+})
+
+const activeAccount = computed(() => accountsStore.activeAccount)
+const activeCliAccount = computed(() => accountsStore.activeAccountCli)
+const activeGatewayKey = computed(() => keysStore.status?.running ? keysStore.activeKey : undefined)
+
+const accountDetail = computed(() => {
+  const target = selection.value
+  if (target?.kind !== 'account') return null
+  return accountsStore.accounts.find((account) => account.id === target.id) ?? null
+})
+const keyDetail = computed(() => {
+  const target = selection.value
+  if (target?.kind !== 'key') return null
+  return keysStore.liveKeys.find((entry) => entry.id === target.id) ?? null
+})
+
+function openDetails(kind: CredentialKind, id: string): void {
+  selection.value = { kind, id }
+}
+
+function openAccountImport(kind: 'file' | 'text'): void {
+  if (kind === 'file') importFileOpen.value = true
+  else importTextOpen.value = true
+}
+
 function loginFromHome(action: AccountLoginAction, account: Account): void {
-  accountDetail.value = null
+  selection.value = null
   accountsStore.requestAccountLogin(account.id, action)
   void router.push({ name: 'accounts' })
 }
 
 function goKeys(): void {
-  keyDetail.value = null
+  selection.value = null
   void router.push({ name: 'keys' })
 }
 
-/** 两端一起重新检测；CLI 要跑一次 kiro-cli whoami，较慢，所以显示加载态 */
-const detecting = ref(false)
 async function redetect(): Promise<void> {
   if (detecting.value) return
   detecting.value = true
@@ -281,349 +190,470 @@ async function redetect(): Promise<void> {
     detecting.value = false
   }
 }
-
-// ============ 问候语 ============
-/** 按本地时间分段问候；每分钟校一次，窗口挂着跨过时段也会跟着变 */
-const now = ref(new Date())
-let greetTimer: ReturnType<typeof setInterval> | null = null
-onMounted(() => {
-  greetTimer = setInterval(() => (now.value = new Date()), 60_000)
-})
-onUnmounted(() => {
-  if (greetTimer) clearInterval(greetTimer)
-})
-const greeting = computed(() => {
-  const h = now.value.getHours()
-  if (h < 5) return '夜深了'
-  if (h < 9) return '早上好'
-  if (h < 12) return '上午好'
-  if (h < 14) return '中午好'
-  if (h < 18) return '下午好'
-  return '晚上好'
-})
-
-function jumpToAccounts(patch: Partial<AccountFilter>): void {
-  // 从首页点过去是「给我看这批账号」，遗留的分组筛选与批量查询会把结果挡掉，一并清空
-  accountsStore.applyFilter({ groupIds: [], queries: [], ...patch })
-  void router.push({ name: 'accounts' })
-}
-
 </script>
 
 <template>
-  <div class="home">
-    <!-- 欢迎横幅 -->
-    <section class="hero">
-      <span class="hero-blob hero-blob-a" />
-      <span class="hero-blob hero-blob-b" />
-      <div class="hero-main">
-        <img class="hero-logo" :src="kiroLogo" alt="Kiro Manager Lite" />
-        <div>
-          <h1 class="hero-title">{{ greeting }}，欢迎使用 Kiro Manager Lite</h1>
-          <p class="hero-sub muted">{{ APP_TAGLINE }}</p>
+  <div class="desk-home" :class="{ 'home-light': !settingsStore.isDark }">
+    <header class="desk-home-header">
+      <h1 class="page-heading">Overview</h1>
+      <RouterLink :to="{ name: 'keys' }" class="home-link home-gateway" :data-tone="gateway.tone">
+        {{ gateway.label }}
+      </RouterLink>
+    </header>
+
+    <div class="home-hero">
+    <section class="desk-home-section desk-balance" aria-labelledby="home-balance-title">
+      <div class="home-balance-heading">
+        <h2 id="home-balance-title">Credit balance</h2>
+        <div v-if="keysStore.liveKeys.length && accountsStore.liveAccounts.length" class="home-balance-sources" role="group" aria-label="Credit source">
+          <button type="button" :aria-pressed="balanceSource === 'keys'" @click="requestedBalanceSource = 'keys'">API keys</button>
+          <button type="button" :aria-pressed="balanceSource === 'accounts'" @click="requestedBalanceSource = 'accounts'">Accounts</button>
         </div>
       </div>
+      <template v-if="balance.validCount">
+        <p class="home-balance-total" :style="{ '--home-credit-units': balanceGlyphUnits }">
+          <strong class="home-main-balance">
+            <span class="home-credit-base"><span class="home-credit-dollars" aria-hidden="true">$$$ </span>{{ credits(balance.available) }}</span>
+            <span class="home-credit-sweep" aria-hidden="true"><span class="home-credit-dollars">$$$ </span>{{ credits(balance.available) }}</span>
+          </strong>
+          <span class="home-credit-unit">credits remaining</span>
+        </p>
+        <div
+          class="home-usage-meter"
+          role="progressbar"
+          aria-label="Credit usage"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="usagePercent"
+        >
+          <span :style="{ width: `${usagePercent}%` }" />
+        </div>
+        <p class="home-usage-caption">
+          <span>{{ credits(balance.totalUsed) }} of {{ credits(balance.totalLimit) }} used</span>
+          <span>{{ usagePercent }}%</span>
+        </p>
+      </template>
+      <p v-else class="home-empty">{{ credentialRows.length ? 'Credit usage appears after a successful sync.' : 'Add a credential to see credit usage.' }}</p>
+    </section>
+    <section class="desk-home-section home-connections" aria-labelledby="home-current-title">
+      <div class="home-section-toolbar">
+        <h2 id="home-current-title">Connections</h2>
+        <button type="button" class="home-control" :disabled="detecting" @click="redetect">
+          {{ detecting ? 'Detecting…' : 'Detect again' }}
+        </button>
+      </div>
+      <dl class="home-current">
+        <div>
+          <dt>Kiro IDE</dt>
+          <dd>
+            <button v-if="activeAccount" type="button" class="home-link" @click="openDetails('account', activeAccount.id)">
+              {{ accountLabel(activeAccount) }}
+            </button>
+            <RouterLink v-else :to="{ name: 'accounts' }" class="home-link home-muted">No managed account</RouterLink>
+          </dd>
+        </div>
+        <div>
+          <dt>Kiro CLI</dt>
+          <dd>
+            <button v-if="activeCliAccount" type="button" class="home-link" @click="openDetails('account', activeCliAccount.id)">
+              {{ accountLabel(activeCliAccount) }}
+            </button>
+            <RouterLink v-else :to="{ name: 'accounts' }" class="home-link home-muted">No managed account</RouterLink>
+          </dd>
+        </div>
+        <div v-if="activeGatewayKey">
+          <dt>Gateway key</dt>
+          <dd>
+            <button type="button" class="home-link" @click="openDetails('key', activeGatewayKey.id)">
+              {{ keyLabel(activeGatewayKey) }}
+            </button>
+          </dd>
+        </div>
+      </dl>
+    </section>
+    </div>
+
+    <section class="desk-home-section" aria-labelledby="home-credentials-title">
+      <div class="home-section-toolbar">
+        <div>
+          <h2 id="home-credentials-title">Credentials</h2>
+        </div>
+        <div class="home-actions">
+          <input
+            v-if="credentialRows.length"
+            v-model.trim="credentialQuery"
+            class="home-search"
+            type="search"
+            aria-label="Search credentials"
+            placeholder="Search credentials"
+          />
+          <button type="button" class="home-control" @click="addAccountOpen = true">Add account</button>
+          <button type="button" class="home-control home-primary" @click="addKeyOpen = true">Add API key</button>
+        </div>
+      </div>
+
+      <table class="home-credentials" aria-labelledby="home-credentials-title">
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Type</th>
+            <th scope="col">Status</th>
+            <th scope="col">Remaining</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in visibleCredentials" :key="`${row.kind}:${row.id}`">
+            <td>
+              <button type="button" class="home-credential-name" @click="openDetails(row.kind, row.id)">
+                <strong>{{ row.name }}</strong>
+                <span v-if="row.identifier" class="home-identifier">{{ row.identifier }}</span>
+              </button>
+            </td>
+            <td>{{ row.type }}</td>
+            <td><span :data-tone="row.status.tone">{{ row.status.label }}</span></td>
+            <td>
+              <span v-if="row.remaining !== undefined">{{ credits(row.remaining) }}</span>
+              <span v-else aria-label="Unavailable">—</span>
+            </td>
+          </tr>
+          <tr v-if="!visibleCredentials.length">
+            <td colspan="4" class="home-empty">
+              {{
+                accountsStore.loading || keysStore.loading ? 'Loading credentials…'
+                : credentialQuery && credentialRows.length ? 'No credentials match your search.'
+                : 'No credentials yet.'
+              }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </section>
 
-    <!-- 统计卡片 -->
-    <div class="stat-grid">
-      <a-card
-        v-for="card in statCards"
-        :key="card.key"
-        size="small"
-        :hoverable="!!card.onClick"
-        class="stat-card"
-        :class="{ 'is-static': !card.onClick }"
-        :body-style="{ padding: '16px' }"
-        @click="card.onClick?.()"
-      >
-        <div class="stat-row">
-          <span class="icon-box" :style="{ background: `${card.color}1a`, color: card.color }">
-            <component :is="card.icon" />
-          </span>
-          <div class="stat-text">
-            <div class="stat-label muted">{{ card.label }}</div>
-            <div class="stat-value">{{ card.value }}</div>
-          </div>
-        </div>
-      </a-card>
-    </div>
 
-    <!-- 额度统计：账户与 API Key 左右排列，两边都没有数据时整行不显示 -->
-    <div v-if="accountQuota.validCount || keyQuota.validCount" class="quota-grid">
-      <QuotaStatsCard
-        title="账户额度统计"
-        :icon="TeamOutlined"
-        color="#1677ff"
-        noun="账号"
-        :stats="accountQuota"
-        :precision="precision"
-      />
-      <QuotaStatsCard
-        title="API Key 额度统计"
-        :icon="KeyOutlined"
-        color="#13c2c2"
-        noun="API Key"
-        :stats="keyQuota"
-        :precision="precision"
-      />
-    </div>
-
-    <!-- 当前使用账号 -->
-    <a-card size="small" class="active-card section-card">
-      <template #title>
-        <span class="card-title">
-          <span class="icon-box sm" style="background: rgba(124, 58, 237, 0.12); color: #7c3aed">
-            <ThunderboltOutlined />
-          </span>
-          当前使用
-        </span>
-      </template>
-
-      <template #extra>
-        <a-button size="small" :loading="detecting" @click="redetect">
-          <template #icon><ReloadOutlined /></template>
-          重新检测
-        </a-button>
-      </template>
-
-      <!-- IDE 与 CLI 各占一栏；同一个号两边都在用时合成一栏，顶部同时显示两个使用中标签 -->
-      <!-- 一排固定三张：IDE 账号、CLI 账号、网关 API Key；点卡片打开对应详情抽屉 -->
-      <div class="active-grid">
-        <HomeActiveCard
-          title="Kiro IDE"
-          :data="ideCard"
-          empty="Kiro IDE 当前登录的不是已管理的账号"
-          empty-action="去账户管理"
-          @open="accountDetail = active"
-          @empty="router.push({ name: 'accounts' })"
-        />
-        <HomeActiveCard
-          title="Kiro CLI · Crew"
-          :data="cliCard"
-          empty="Kiro CLI / Crew 未登录已管理的账号"
-          empty-action="去账户管理"
-          @open="accountDetail = activeCli"
-          @empty="router.push({ name: 'accounts' })"
-        />
-        <HomeActiveCard
-          title="Kiro API Key（网关）"
-          :data="keyCard"
-          empty="本地网关未开启，或还没有选中 API Key"
-          empty-action="去 API Key 管理"
-          @open="keyDetail = gatewayKey"
-          @empty="router.push({ name: 'keys' })"
-        />
-      </div>
-    </a-card>
 
     <AccountDetailDrawer
       v-if="accountDetail"
       :account="accountDetail"
-      @close="accountDetail = null"
+      @close="selection = null"
       @login="loginFromHome"
     />
     <ApiKeyDetailDrawer
       v-if="keyDetail"
       :key-entry="keyDetail"
-      @close="keyDetail = null"
+      manage-in-keys
+      @close="selection = null"
       @test="(entry) => (keyTestTarget = entry)"
-      @edit="goKeys"
-      @select="keyDetail = null"
+      @manage="goKeys"
     />
     <ApiKeyTestModal v-if="keyTestTarget" :key-entry="keyTestTarget" @close="keyTestTarget = null" />
+    <AddAccountModal v-if="addAccountOpen" v-model:open="addAccountOpen" @open-import="openAccountImport" />
+    <AddApiKeyModal v-if="addKeyOpen" @close="addKeyOpen = false" />
+    <ImportAccountsFileModal v-if="importFileOpen" v-model:open="importFileOpen" />
+    <ImportAccountsTextModal v-if="importTextOpen" v-model:open="importTextOpen" />
   </div>
 </template>
 
 <style scoped>
-.home {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.desk-home {
+  --home-accent: var(--desk-accent, var(--kal-primary));
+  --home-border: var(--desk-line, var(--kal-border));
+  --home-ink: var(--desk-ink, var(--desk-text, light-dark(#29262f, #f2eff6)));
+  --home-muted: var(--desk-muted, light-dark(#625c69, #aaa3b6));
+  --home-surface: var(--desk-surface, var(--kal-card-bg));
+  --home-tint: color-mix(in srgb, var(--home-accent) 7%, transparent);
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  color: var(--home-ink);
 }
 
-/* 横幅 */
-.hero {
-  position: relative;
-  overflow: hidden;
+.home-section-toolbar,
+.home-actions,
+.home-usage-caption {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 20px 24px;
-  border: 1px solid var(--kal-border);
-  border-radius: 12px;
-  background: var(--kal-card-bg);
-}
-
-.hero-blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(36px);
-  background: radial-gradient(circle, var(--kal-primary), transparent 70%);
-  opacity: 0.18;
-  pointer-events: none;
-}
-
-.hero-blob-a {
-  top: -40px;
-  right: -20px;
-  width: 140px;
-  height: 140px;
-}
-
-.hero-blob-b {
-  bottom: -50px;
-  left: -10px;
-  width: 120px;
-  height: 120px;
-}
-
-.hero-main {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-
-.hero-logo {
-  height: 48px;
-  width: 48px;
-  flex: 0 0 auto;
-  border-radius: 12px;
-  object-fit: cover;
-}
-
-.hero-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--kal-primary);
-}
-
-.hero-sub {
-  margin: 3px 0 0;
-  line-height: 1.7;
-  font-size: 13px;
-}
-
-/* 统计卡 */
-.stat-card {
-  cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-
-/*
- * hoverable 默认阴影偏重，压淡一档，改用一层很浅的主题色底做可点击反馈。
- * color-mix 让底色随主题色变化，不写死某个具体颜色。
- */
-/* 合计类的卡片不跳转，不给可点的手势和悬停反馈 */
-.stat-card.is-static {
-  cursor: default;
-}
-
-.stat-card:not(.is-static):hover {
-  box-shadow: var(--kal-hover-shadow);
-  border-color: color-mix(in srgb, var(--kal-primary) 32%, var(--kal-border));
-  background: color-mix(in srgb, var(--kal-primary) 8%, var(--kal-card-bg));
-}
-
-.stat-row {
-  display: flex;
-  align-items: center;
   gap: 12px;
 }
 
-.icon-box {
-  flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  font-size: 18px;
+.desk-home-header {
+  min-height: 54px;
+  margin-bottom: 20px;
 }
 
-.icon-box.sm {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  font-size: 14px;
+.desk-home-header h1 { margin: 0; }
+
+.desk-home-section {
+  padding-block: 20px 22px;
+  border-top: 1px solid var(--home-border);
 }
 
-.stat-value {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.1;
+.desk-home-section h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--desk-section-ink);
+  text-shadow: 0 0 3px var(--desk-section-glow), 0 0 9px var(--desk-section-halo);
+}
+
+.home-balance-total {
+  margin: 7px 0 12px;
+  color: var(--home-muted);
+}
+
+.home-balance-total strong {
+  margin-inline-end: 2px;
+  color: var(--home-ink);
+  font-size: clamp(32px, 4vw, 42px);
+  font-weight: 630;
+  line-height: 1.16;
+  letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
 }
 
-/* 标题在上、数字在下：标题字号放大一档，数字仍是视觉重点 */
-.stat-label {
-  font-size: 14px;
-  line-height: 1.4;
+.home-balance-total .home-main-balance {
+  position: relative;
+  display: inline-block;
+  font-family: var(--desk-credit-font);
+  font-size: clamp(38px, 4.6vw, 52px);
+  font-weight: 400;
+  font-synthesis: none;
+  font-palette: var(--desk-credit-palette);
+  letter-spacing: .015em;
+  line-height: 1.2;
   white-space: nowrap;
+  color: var(--home-accent);
+  /* Diffuse the composed dots so the moving highlight stays equally soft. */
+  filter: var(--desk-credit-lamp-filter);
+}
+.home-credit-base { display: block; }
+/* The highlight repeats the native color glyphs, preserving every dot and gap. */
+.home-credit-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  filter: brightness(var(--desk-credit-sweep-brightness)) drop-shadow(0 0 .045em rgb(242 218 255 / .85));
+  opacity: 0;
+  mask-image: linear-gradient(105deg, transparent 36%, #000 48%, #000 52%, transparent 64%);
+  mask-size: 300% 100%;
+  mask-position: 100% 0;
+  mask-repeat: no-repeat;
+  animation: home-credit-shimmer 4.5s linear infinite;
+}
+.home-main-balance .home-credit-dollars { font-size: .7em; opacity: .9; }
+.home-light .home-main-balance { font-weight: 670; font-stretch: 120%; text-shadow: none; font-kerning: none; font-variant-numeric: normal; }
+/* Counter the rounded overshoot without changing the shared line box. */
+.home-light .home-credit-base { transform: translateY(-.006541em); }
+.home-light .home-main-balance .home-credit-dollars {
+  /* Its .717em ink matches the dark prefix's .8em ink at .6em size. */
+  font-size: .768em;
+  position: relative;
+  top: .0683em;
+  margin-inline-end: .04em;
+  opacity: 1;
+}
+.home-light .home-credit-sweep { display: none; animation: none; }
+.home-credit-unit { display: inline-block; }
+@keyframes home-credit-shimmer {
+  0% { mask-position: 100% 0; opacity: 0; }
+  5% { mask-position: 100% 0; opacity: var(--desk-credit-sweep-opacity); }
+  68% { mask-position: 0% 0; opacity: var(--desk-credit-sweep-opacity); }
+  75%, 100% { mask-position: 0% 0; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-credit-sweep { display: none; animation: none; }
+}
+
+.home-usage-meter {
+  height: 5px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--home-accent) 16%, var(--home-surface));
 }
 
-.stat-text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+.home-usage-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--home-accent);
 }
 
-/* 一排五张：首页统计卡固定五列，窗口窄时再退 */
-.home .stat-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-@media (max-width: 900px) {
-  .home .stat-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.home-usage-caption,
+.home-count {
+  margin: 6px 0 0;
+  color: var(--home-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 卡片标题 */
-.card-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.home-section-toolbar { flex-wrap: wrap; margin-bottom: 11px; }
+.home-actions { justify-content: flex-start; gap: 7px; flex-wrap: wrap; }
+
+.home-control,
+.home-search {
+  min-height: 32px;
+  border: 1px solid var(--home-border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  background: var(--home-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.home-control { cursor: pointer; white-space: nowrap; font-weight: 600; }
+.home-control:hover:not(:disabled) { background: var(--home-tint); }
+.home-control:disabled { cursor: progress; opacity: 0.65; }
+
+.home-primary {
+  border-color: var(--home-border);
+  background: var(--home-surface);
+  color: var(--home-ink);
   font-weight: 600;
 }
 
-.title-hint {
+.home-primary:hover:not(:disabled) { border-color: var(--home-accent); background: var(--home-tint); }
+.home-search { min-width: 0; width: 142px; }
+.home-search::placeholder { color: var(--home-muted); opacity: 1; }
+
+.home-control:focus-visible,
+.home-search:focus-visible,
+.home-link:focus-visible,
+.home-credential-name:focus-visible {
+  outline: 2px solid var(--home-accent);
+  outline-offset: 2px;
+}
+
+.home-credentials {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+  font-size: 13px;
+}
+
+.home-credentials th,
+.home-credentials td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--home-border);
+}
+
+.home-credentials th {
+  border-top: 1px solid var(--home-border);
+  background: var(--home-surface);
+  color: var(--home-muted);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 600;
 }
 
-/* 额度统计 / 当前使用账号：small 卡片的标题栏默认只有 38px 高、上下几乎贴边，这里放松一点 */
-.section-card :deep(.ant-card-head) {
-  min-height: 52px;
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-.section-card :deep(.ant-card-body) {
-  padding-top: 16px;
+.home-credentials th:first-child { width: 49%; }
+.home-credentials th:last-child,
+.home-credentials td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.home-credentials tr:focus-within,
+.home-credentials tbody tr:hover { background: var(--home-tint); }
+
+.home-credential-name,
+.home-link {
+  border: 0;
+  border-radius: 3px;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
-/* 额度统计：左右两张等宽，窗口窄时上下排列 */
-.quota-grid {
+.home-credential-name { display: block; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.home-credential-name:hover strong,
+.home-link:hover { text-decoration: underline; }
+.home-credential-name strong { font-weight: 640; }
+.home-identifier { display: block; margin-top: 2px; color: var(--home-muted); font-size: 12px; }
+.home-empty { margin: 10px 0 0; color: var(--home-muted); }
+.home-credentials td.home-empty { text-align: left; }
+.home-gateway { display: inline-block; margin-top: 6px; white-space: nowrap; font-size: 13px; }
+[data-tone='healthy'] { color: var(--desk-good, light-dark(#26704a, #95d5ad)); }
+[data-tone='issue'] { color: var(--desk-warning, light-dark(#865922, #e0ba88)); }
+[data-tone='neutral'],
+.home-muted { color: var(--home-muted); }
+
+.home-current { margin: 0; font-size: 13px; }
+.home-current > div {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(100px, 25%) minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--home-border);
 }
-@media (max-width: 900px) {
-  .quota-grid { grid-template-columns: 1fr; }
+.home-current dt { font-weight: 600; }
+.home-current dd { margin: 0; overflow-wrap: anywhere; }
+.home-current .home-link { text-align: left; }
+
+/* The overview uses the available desktop canvas, with one clear focal value. */
+.desk-home { padding-top: 20px; }
+.desk-home-header { margin-bottom: 26px; }
+.home-gateway { font-size: 15px; margin-top: 8px; }
+.home-hero { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); column-gap: 48px; }
+.home-hero .desk-home-section { padding-block: 26px 34px; }
+.desk-home-section { padding-block: 26px 30px; }
+.desk-home-section h2 { font-family: var(--desk-display-font); font-size: 22px; font-weight: 680; font-stretch: 110%; font-synthesis: none; line-height: 1.35; letter-spacing: 0; overflow-wrap: break-word; }
+.home-balance-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin: 18px 0 22px; }
+.home-balance-total .home-main-balance { margin: 0; font-size: clamp(78px, 8.5vw, 100px); line-height: 1.05; letter-spacing: 0; }
+.home-main-balance .home-credit-dollars { font-size: .6em; }
+.home-credit-unit { font-family: var(--desk-display-font); font-size: 16px; font-stretch: 108%; font-weight: 500; font-synthesis: none; line-height: 1.35; letter-spacing: 0; }
+.home-usage-meter { height: 8px; }
+.home-usage-caption { margin-top: 12px; font-size: 15px; }
+.home-connections .home-section-toolbar { align-items: baseline; margin-bottom: 19px; }
+.home-current { font-size: 15px; }
+.home-current > div { grid-template-columns: 76px minmax(0, 1fr); padding: 12px 0; gap: 16px; }
+.home-credentials { font-size: 15px; }
+.home-credentials th { font-size: 13px; padding-block: 12px; }
+.home-credentials td { height: 66px; padding-block: 13px; }
+.home-credentials th:first-child, .home-credentials td:first-child { padding-inline-start: 16px; }
+.home-credential-name { font-size: 16px; }
+.home-identifier { margin-top: 4px; font-size: 13px; }
+.home-control, .home-search { min-height: 36px; font-size: 14px; }
+.home-section-toolbar { margin-bottom: 18px; }
+/* Respond to the available workspace, including a collapsed sidebar. */
+.desk-home { container-name: desk-overview; container-type: inline-size; }
+.home-balance-heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+.home-balance-sources { display:flex; gap:12px; }
+.home-balance-sources button { border:0; border-bottom:1px solid transparent; padding:2px 0; background:none; color:var(--home-muted); font-size:13px; cursor:pointer; }
+.home-balance-sources button[aria-pressed='true'] { color:var(--home-accent); border-bottom-color:currentColor; }
+.home-balance-total { container-type:inline-size; width:100%; }
+.home-balance-total .home-main-balance { font-size:clamp(0px,min(8.5vw,calc((100cqi - 4px) / var(--home-credit-units))),var(--home-credit-ceiling,100px)); }
+.home-current > div { grid-template-columns:100px minmax(0,1fr); }
+.home-credential-name { width:100%; padding-block:3px; }
+@container desk-overview (min-width: 1440px) {
+  .home-hero { grid-template-columns:minmax(0,1fr) clamp(320px,32%,480px); column-gap:56px; }
+  .home-balance-total { --home-credit-ceiling:136px; }
+  .home-credentials th:first-child { width:40%; }
+}
+@container desk-overview (max-width: 1000px) {
+  .home-hero { grid-template-columns:minmax(0,1fr); }
+  .home-hero .desk-balance { padding-bottom:24px; }
+  .home-connections .home-current { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px 24px; }
+  .home-connections .home-current > div { display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:0; border:0; }
+  .home-connections .home-current dt { font-size:13px; color:var(--home-muted); }
+  .home-connections .home-section-toolbar { margin-bottom:12px; }
+}
+@container desk-overview (max-width: 760px) {
+  .home-balance-total { --home-credit-ceiling:80px; }
+}
+@media (max-height:740px) {
+  .desk-home { padding-top:4px; }
+  .desk-home-header { margin-bottom:16px; }
+  .desk-home-header .page-heading { font-size:44px; }
+  .home-gateway { margin-top:4px; font-size:14px; }
+  .home-hero .desk-home-section { padding-block:16px 18px; }
+  .desk-home-section { padding-block:16px 20px; }
+  .desk-home-section h2 { font-size:18px; }
+  .home-balance-total { margin:8px 0 12px; }
+  .home-usage-meter { height:6px; }
+  .home-usage-caption { margin-top:8px; font-size:13px; }
+  .home-section-toolbar { margin-bottom:12px; }
+  .home-control,.home-search { min-height:32px; }
+  .home-credentials td { height:56px; }
 }
 
-/* 当前使用：一排固定三张，窗口很窄时才退成一列 */
-.active-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-@media (max-width: 760px) {
-  .active-grid { grid-template-columns: 1fr; }
-}
 </style>

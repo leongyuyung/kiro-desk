@@ -90,7 +90,7 @@ type Row = BatchModelsRow<T>
 /** 名词是英文（如 Key）时与中文之间留一个空格 */
 const nounGap = /^[A-Za-z]/.test(props.noun) ? ' ' : ''
 /** 「个」接名词：「个账号」「个 Key」 */
-const unit = `个${nounGap}${props.noun}`
+const unit = `${props.noun}`
 
 // 泛型行类型过不了 UnwrapRef 的推导，按 Ref<Row[]> 断言；运行时与 ref<Row[]>() 相同
 const rows = ref(props.items.map((item): Row => ({ item, state: 'pending' }))) as Ref<Row[]>
@@ -107,7 +107,7 @@ const { running, aborted, stat, started, start, abort, stopSilently } = useBatch
       row.models = res.data.map((model) => model.modelId)
     } else {
       row.state = 'fail'
-      row.error = res.error || '官方没有返回任何可用模型'
+      row.error = res.error || 'No models returned'
     }
   }
 })
@@ -122,8 +122,8 @@ const got = computed(() => rows.value.filter((row) => row.state === 'ok' && row.
  */
 const allDone = computed(() => started.value && !stat.value.pending && !stat.value.fail)
 const actionLabel = computed(() => {
-  if (started.value && stat.value.fail) return '重试失败项'
-  return allDone.value ? '重新获取' : '开始获取'
+  if (started.value && stat.value.fail) return 'Retry failed'
+  return allDone.value ? 'Refresh' : 'Fetch models'
 })
 
 function runAction(): void {
@@ -214,16 +214,16 @@ function openItemExport(): void {
 const MODEL_FIELDS: BatchModelsField<T>[] = [
   {
     key: 'count',
-    label: '模型数量',
+    label: 'Model count',
     text: (row) => String(row.models!.length),
-    column: { title: '模型数量', width: 10, format: 'number', decimals: 0 },
+    column: { title: 'Model count', width: 10, format: 'number', decimals: 0 },
     cell: (row) => row.models!.length
   },
   {
     key: 'models',
-    label: '模型列表',
+    label: 'Models',
     text: (row) => row.models!.join(','),
-    column: { title: '模型列表', width: 120 },
+    column: { title: 'Models', width: 120 },
     cell: (row) => row.models!.join(', ')
   }
 ]
@@ -237,7 +237,7 @@ const exportKind = ref<'txt' | 'xlsx' | null>(null)
 const exportKeys = ref<string[]>(EXPORT_FIELDS.map((field) => field.key))
 const exportOptions = EXPORT_FIELDS.map((field) => ({ label: field.label, value: field.key }))
 /** 选字段弹窗里的说明，字段顺序与导出顺序一致 */
-const exportTip = `选择要导出的字段，按 ${EXPORT_FIELDS.map((field) => field.label).join(' → ')} 的顺序排列。`
+const exportTip = `Select fields to export in this order: ${EXPORT_FIELDS.map((field) => field.label).join(' → ')}.`
 
 function openExport(kind: 'txt' | 'xlsx'): void {
   if (noDownload.value) return
@@ -265,7 +265,7 @@ async function download(): Promise<void> {
   if (!kind || !list.length || !fields.length) return
 
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
-  const filename = `${props.filePrefix}${list.length}个-${stamp}.${kind}`
+  const filename = `${props.filePrefix}${list.length}-${stamp}.${kind}`
 
   const res =
     kind === 'txt'
@@ -275,17 +275,17 @@ async function download(): Promise<void> {
         )
       : await window.api.exportToXlsx(
           {
-            name: '模型列表',
+            name: 'Models',
             columns: fields.map((field) => field.column),
             rows: list.map((row) => fields.map((field) => field.cell(row)))
           },
           filename
         )
 
-  if (!res.success) return void message.error(res.error || '下载失败')
+  if (!res.success) return void message.error(res.error || 'Download failed')
   // 保存对话框取消时也关掉选字段弹窗：用户已经做过选择了，不必再停在这里
   exportKind.value = null
-  if (res.data?.saved) message.success(`已导出 ${list.length} ${unit}${nounGap}的模型列表`)
+  if (res.data?.saved) message.success(`Exported models for ${list.length} ${unit}`)
 }
 
 function close(): void {
@@ -298,7 +298,7 @@ function close(): void {
   <!-- 模型列表完整换行显示，弹窗比订阅链接那个宽一些，行不至于折得太高 -->
   <a-modal :open="true" width="900px" centered :footer="null" :mask-closable="!running" @cancel="close">
     <template #title>
-      <span class="title"><BranchesOutlined />批量获取模型</span>
+      <span class="title"><BranchesOutlined />Fetch models</span>
     </template>
 
     <a-alert
@@ -309,19 +309,19 @@ function close(): void {
     />
 
     <div class="summary">
-      <span class="count-text">共 {{ stat.total }} {{ unit }}</span>
-      <a-tag v-if="stat.ok" color="green" :bordered="false">成功 {{ stat.ok }}</a-tag>
-      <a-tag v-if="stat.fail" color="red" :bordered="false">失败 {{ stat.fail }}</a-tag>
-      <a-tag v-if="stat.pending" :bordered="false">未获取 {{ stat.pending }}</a-tag>
+      <span class="count-text">{{ stat.total }} {{ unit }}</span>
+      <a-tag v-if="stat.ok" color="green" :bordered="false">Success {{ stat.ok }}</a-tag>
+      <a-tag v-if="stat.fail" color="red" :bordered="false">Failed {{ stat.fail }}</a-tag>
+      <a-tag v-if="stat.pending" :bordered="false">Pending {{ stat.pending }}</a-tag>
       <span class="spacer" />
       <span v-if="running" class="count-text">
-        正在获取 {{ stat.ok + stat.fail + 1 }}/{{ stat.total }}
+        Fetching {{ stat.ok + stat.fail + 1 }}/{{ stat.total }}
       </span>
     </div>
 
     <!-- 按模型数量归类：有结果后才出现，点某一档只看那些条目，下载也只导出这一档 -->
     <div v-if="countGroups.length || stat.fail" class="filter-bar">
-      <span class="filter-label">按模型数量</span>
+      <span class="filter-label">Filter by model count</span>
       <!-- 显示的是生效值（选中的档位消失时会退回全部），写回的是用户的选择 -->
       <a-radio-group
         :value="countFilter"
@@ -329,11 +329,11 @@ function close(): void {
         button-style="solid"
         @update:value="(v: CountFilter) => (pickedFilter = v)"
       >
-        <a-radio-button value="all">全部（{{ stat.total }}）</a-radio-button>
+        <a-radio-button value="all">All ({{ stat.total }})</a-radio-button>
         <a-radio-button v-for="[n, count] in countGroups" :key="n" :value="n">
-          {{ n }} 个模型（{{ count }}）
+          {{ n }} models ({{ count }})
         </a-radio-button>
-        <a-radio-button v-if="stat.fail" value="fail">获取失败（{{ stat.fail }}）</a-radio-button>
+        <a-radio-button v-if="stat.fail" value="fail">Failed ({{ stat.fail }})</a-radio-button>
       </a-radio-group>
     </div>
 
@@ -352,15 +352,15 @@ function close(): void {
           <span class="spacer" />
           <div class="kal-batch-row-state">
             <template v-if="row.state === 'pending'">
-              <span class="muted">等待获取</span>
+              <span class="muted">Pending</span>
             </template>
             <template v-else-if="row.state === 'running'">
               <a-spin size="small" />
-              <span class="running-text">获取中</span>
+              <span class="running-text">Fetching</span>
             </template>
             <template v-else-if="row.state === 'ok'">
               <CheckCircleFilled class="ok-icon" />
-              <span class="ok-text">{{ row.models?.length ?? 0 }} 个模型</span>
+              <span class="ok-text">{{ row.models?.length ?? 0 }} models</span>
             </template>
             <template v-else>
               <CloseCircleFilled class="fail-icon" />
@@ -390,31 +390,31 @@ function close(): void {
       <a-space-compact :size="settingsStore.compactSize">
         <a-button :disabled="noDownload" @click="openItemExport">
           <template #icon><UploadOutlined /></template>
-          {{ props.exportLabel }}（{{ downloadable.length }}）
+          {{ props.exportLabel }} ({{ downloadable.length }})
         </a-button>
         <a-dropdown v-model:open="moreOpen" :disabled="noDownload" placement="topRight" :trigger="['click']">
-          <a-button :disabled="noDownload" aria-label="更多下载格式">
+          <a-button :disabled="noDownload" aria-label="More download formats">
             <template #icon><DownOutlined /></template>
           </a-button>
           <template #overlay>
             <a-menu @click="onMorePick">
               <a-menu-item key="txt">
                 <FileTextOutlined />
-                下载 txt（{{ downloadable.length }}）
+                Download txt ({{ downloadable.length }})
               </a-menu-item>
               <a-menu-item key="xlsx">
                 <FileExcelOutlined />
-                下载 xlsx（{{ downloadable.length }}）
+                Download xlsx ({{ downloadable.length }})
               </a-menu-item>
             </a-menu>
           </template>
         </a-dropdown>
       </a-space-compact>
       <span class="spacer" />
-      <a-button @click="close">关闭</a-button>
+      <a-button @click="close">Close</a-button>
       <a-button v-if="running" danger :loading="aborted" @click="abort">
         <template v-if="!aborted" #icon><StopOutlined /></template>
-        {{ aborted ? '正在中止' : '中止' }}
+        {{ aborted ? 'Stopping' : 'Stop' }}
       </a-button>
       <a-button v-else type="primary" @click="runAction">
         <template #icon><ReloadOutlined /></template>
@@ -425,10 +425,10 @@ function close(): void {
     <!-- 下载前选要导出的字段；至少勾一个才能下载 -->
     <a-modal
       :open="!!exportKind"
-      :title="`下载 ${exportKind ?? ''}（${downloadable.length}${unit}）`"
+      :title="`Download ${exportKind ?? ''} (${downloadable.length}${unit})`"
       centered
       width="420px"
-      ok-text="下载"
+      ok-text="Download"
       :ok-button-props="{ disabled: !exportKeys.length }"
       @ok="download"
       @cancel="exportKind = null"

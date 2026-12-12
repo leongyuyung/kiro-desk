@@ -26,7 +26,7 @@ const note = ref(props.initial ?? '')
 const single = computed(() => props.ids.length === 1)
 
 function submit(): void {
-  if (!props.ids.length) return void message.info(`没有选中的${props.entity}`)
+  if (!props.ids.length) return void message.info(`No ${props.entity} selected`)
   emit('submit', note.value)
 }
 </script>
@@ -34,27 +34,25 @@ function submit(): void {
 <template>
   <a-modal
     :open="true"
-    :title="single ? '设置备注' : '批量设置备注'"
+    :title="single ? 'Set note' : 'Set notes'"
     centered
     width="520px"
-    ok-text="保存"
-    cancel-text="取消"
+    ok-text="Save"
+    cancel-text="Cancel"
     :confirm-loading="props.saving"
     @ok="submit"
     @cancel="emit('close')"
   >
     <p class="muted tip">
-      <template v-if="single">留空则清空该{{ props.entity }}的备注。</template>
+      <template v-if="single">Leave blank to clear this note.</template>
       <template v-else>
-        将覆盖所选 {{ props.ids.length }} 个{{ props.entity }}的备注；留空则清空这些{{
-          props.entity
-        }}的备注。
+        This replaces notes for {{ props.ids.length }} selected {{ props.entity }}. Leave blank to clear them.
       </template>
     </p>
     <a-textarea
       v-model:value="note"
       :rows="3"
-      :placeholder="props.placeholder ?? '例如：主力号 / 待观察 / 某渠道'"
+      :placeholder="props.placeholder ?? 'e.g. Primary / Review'"
       allow-clear
       @press-enter="submit"
     />

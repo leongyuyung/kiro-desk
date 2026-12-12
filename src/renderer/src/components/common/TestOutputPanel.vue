@@ -61,8 +61,8 @@ const canFold = (attempt: ChatRawAttempt): boolean =>
 /** 查看方式的选项：文本帧不多时没有「精简」可选 */
 function viewOptions(attempt: ChatRawAttempt): { label: string; value: View }[] {
   const options: { label: string; value: View }[] = []
-  if (canFold(attempt)) options.push({ label: '精简（只留前 3 帧文本）', value: 'brief' })
-  options.push({ label: '全部事件帧', value: 'all' }, { label: 'JSON', value: 'json' })
+  if (canFold(attempt)) options.push({ label: 'Brief (first 3 text frames)', value: 'brief' })
+  options.push({ label: 'All event frames', value: 'all' }, { label: 'JSON', value: 'json' })
   return options
 }
 
@@ -108,7 +108,7 @@ function rowsOf(attempt: ChatRawAttempt): Row[] {
         }
         out.push({
           type: '…',
-          text: `省略其余 ${textCount - KEEP_TEXT_FRAMES} 帧 ${TEXT_TYPE}（所有文本帧出现过的字段：${[...keys].join('、') || '无'}）`
+          text: `Omitted ${textCount - KEEP_TEXT_FRAMES} ${TEXT_TYPE} frames (fields: ${[...keys].join(', ') || 'none'})`
         })
       }
       return
@@ -176,14 +176,14 @@ function prettyBody(body: string): string {
 /** profileArn 只显示末段，完整值放悬停提示里 */
 function arnLabel(arn: string | null | undefined): string {
   if (arn === undefined) return ''
-  if (arn === null) return '不带 profileArn'
+  if (arn === null) return 'No profileArn'
   return `profile/${arn.split('/').pop() ?? arn}`
 }
 
 const OUTCOME: Record<ChatRawAttempt['outcome'], { color: string; text: string }> = {
-  success: { color: 'success', text: '成功' },
-  error: { color: 'error', text: '失败' },
-  cancelled: { color: 'default', text: '已中止' }
+  success: { color: 'success', text: 'Success' },
+  error: { color: 'error', text: 'Failed' },
+  cancelled: { color: 'default', text: 'Cancelled' }
 }
 
 /** 弹窗顶部一句话结论 */
@@ -191,10 +191,10 @@ const summary = computed(() => {
   const list = attempts.value
   if (!list.length) return ''
   const last = list[list.length - 1]
-  const lead = list.length > 1 ? `共 ${list.length} 次请求，` : ''
-  if (last.outcome === 'success') return `${lead}最后一次成功`
-  if (last.outcome === 'cancelled') return `${lead}最后一次被中止`
-  return `${lead}最后一次失败：${last.error ?? '未知原因'}`
+  const lead = list.length > 1 ? `${list.length} requests; ` : ''
+  if (last.outcome === 'success') return `${lead}last succeeded`
+  if (last.outcome === 'cancelled') return `${lead}last cancelled`
+  return `${lead}last failed: ${last.error ?? 'unknown reason'}`
 })
 
 function copyAll(): void {
@@ -211,14 +211,14 @@ function copyAll(): void {
     })
   }
   window.api.writeClipboard(JSON.stringify(safe, null, 2))
-  message.success('完整响应已复制（JSON）')
+  message.success('Full response copied (JSON)')
 }
 </script>
 
 <template>
   <div class="panel">
     <div class="panel-head">
-      <span class="panel-title">响应结果</span>
+      <span class="panel-title">Response</span>
       <a-button
         v-if="attempts.length && !running"
         type="link"
@@ -227,7 +227,7 @@ function copyAll(): void {
         @click="open = true"
       >
         <template #icon><FileSearchOutlined /></template>
-        查看完整响应
+        View full response
       </a-button>
     </div>
     <div class="panel-body">
@@ -238,7 +238,7 @@ function copyAll(): void {
     </div>
   </div>
 
-  <a-modal v-model:open="open" title="官方完整返回" centered :width="900" :footer="null">
+  <a-modal v-model:open="open" title="Full response" centered :width="900" :footer="null">
     <div class="raw">
       <div class="raw-top muted">{{ summary }}</div>
 
@@ -246,14 +246,14 @@ function copyAll(): void {
         <a-collapse-panel v-for="(attempt, i) in attempts" :key="i">
           <template #header>
             <div class="attempt-head">
-              <span class="attempt-no">第 {{ i + 1 }} 次</span>
+              <span class="attempt-no">Request {{ i + 1 }}</span>
               <a-tag :color="OUTCOME[attempt.outcome].color">{{ OUTCOME[attempt.outcome].text }}</a-tag>
               <span>{{ endpointName(attempt.url) }}</span>
               <a-tooltip v-if="attempt.profileArn" :title="attempt.profileArn">
                 <span class="mono muted">{{ arnLabel(attempt.profileArn) }}</span>
               </a-tooltip>
               <span v-else-if="attempt.profileArn === null" class="muted">{{ arnLabel(null) }}</span>
-              <span class="mono muted">{{ attempt.status ? `HTTP ${attempt.status}` : '无响应' }}</span>
+              <span class="mono muted">{{ attempt.status ? `HTTP ${attempt.status}` : 'No response' }}</span>
               <span class="mono muted">{{ attempt.durationMs }}ms</span>
             </div>
           </template>
@@ -266,39 +266,39 @@ function copyAll(): void {
             show-icon
             class="raw-error"
           />
-          <div class="raw-section">请求头</div>
+          <div class="raw-section">Request headers</div>
           <div class="raw-pre mono">
             <template v-if="requestHeaderRows(attempt, i).length">
               <div v-for="row in requestHeaderRows(attempt, i)" :key="row.name" class="hdr-row">
                 <template v-if="row.auth">
                   {{ row.name }}:
-                  <a-tooltip :title="revealed.has(i) ? '隐藏 Authorization' : '显示完整 Authorization'">
+                  <a-tooltip :title="revealed.has(i) ? 'Hide Authorization' : 'Show full Authorization'">
                     <span class="auth-value" role="button" @click="toggleReveal(i)">{{ row.value }}</span>
                   </a-tooltip>
                 </template>
                 <template v-else>{{ row.name }}: {{ row.value }}</template>
               </div>
             </template>
-            <template v-else>（无）</template>
+            <template v-else>(none)</template>
           </div>
 
           <!-- 连接都没建立（网络错误、超时、发出前就中止）：没有任何官方返回可看 -->
           <div v-if="!attempt.status" class="muted raw-note">
-            没有收到官方的响应（网络错误、超时，或在响应前就中止了），以上是本地的错误信息。
+            No response received; the error above is local.
           </div>
 
           <template v-else>
-            <div class="raw-section">响应头</div>
-            <pre class="raw-pre mono">{{ headerLines(attempt.headers) || '（无）' }}</pre>
+            <div class="raw-section">Response headers</div>
+            <pre class="raw-pre mono">{{ headerLines(attempt.headers) || '(none)' }}</pre>
 
             <template v-if="attempt.body !== undefined">
-              <div class="raw-section">响应体</div>
-              <pre class="raw-pre mono">{{ attempt.body ? prettyBody(attempt.body) : '（空）' }}</pre>
+              <div class="raw-section">Response body</div>
+              <pre class="raw-pre mono">{{ attempt.body ? prettyBody(attempt.body) : '(empty)' }}</pre>
             </template>
 
             <template v-else>
               <div class="raw-section frames-head">
-                <span>事件帧（共 {{ attempt.frames.length }} 帧{{ attempt.truncated ? '，已截断' : '' }}）</span>
+                <span>Event frames ({{ attempt.frames.length }}{{ attempt.truncated ? ', truncated' : '' }})</span>
                 <a-segmented
                   v-if="attempt.frames.length"
                   :value="viewOf(attempt)"
@@ -323,9 +323,9 @@ function copyAll(): void {
                   <span class="raw-text">{{ row.text }}</span>
                 </div>
               </div>
-              <div v-else class="muted raw-note">连接成功，但官方一帧事件都没有返回。</div>
+              <div v-else class="muted raw-note">Connected, but no event frames were returned.</div>
               <div v-if="attempt.truncated" class="muted raw-note">
-                事件太多，只保留了前面一部分；这不影响上面的回复文本。
+                Only the first events are retained; the response text above is unaffected.
               </div>
             </template>
           </template>
@@ -336,9 +336,9 @@ function copyAll(): void {
     <a-space style="width: 100%; justify-content: flex-end; margin-top: 16px">
       <a-button @click="copyAll">
         <template #icon><CopyOutlined /></template>
-        复制完整 JSON
+        Copy full JSON
       </a-button>
-      <a-button type="primary" @click="open = false">关闭</a-button>
+      <a-button type="primary" @click="open = false">Close</a-button>
     </a-space>
   </a-modal>
 </template>

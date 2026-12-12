@@ -51,7 +51,7 @@ let stopEndpointWatch: (() => void) | null = null
 const FORWARD_EVIDENCE_WINDOW_MS = 30 * 60_000
 
 function activeEntry(data: Readonly<KeyGatewayData> = viewKeyData()): KeyEntry | undefined {
-  return data.keys.find((entry) => entry.id === data.activeKeyId)
+  return data.keys.find((entry) => entry.id === data.activeKeyId && !isTrashed(entry))
 }
 
 /** 网关每个请求都会调：只读视图，不做整表深拷贝 */
@@ -147,7 +147,7 @@ export async function getGatewayStatus(message?: string, needRestart = false): P
   return {
     enabled: data.enabled,
     running,
-    activeKeyId: data.enabled ? (data.activeKeyId ?? null) : null,
+    activeKeyId: data.enabled ? (activeEntry(data)?.id ?? null) : null,
     lastForwardedKeyId: observedInCurrentSession ? observation.lastForwardedKeyId : null,
     lastForwardedAt: observedInCurrentSession ? observation.lastForwardedAt : undefined,
     observedInCurrentSession,
@@ -253,19 +253,30 @@ export function importKeys(text: string, region?: string): ImportKeysResult {
   let skipped = 0
   let invalid = 0
   for (const raw of String(text || '').split(/\r?\n/)) {
-    const key = raw.trim()
-    if (!key) continue
+    const line = raw.trim()
+    if (!line) continue
+    // The region-aware export writes key----region. Bare keys use the selected batch region.
+    const separator = line.lastIndexOf('----')
+    const key = (separator < 0 ? line : line.slice(0, separator)).trim()
     if (!key.startsWith('ksk_') || key.length <= 4) {
       invalid++
       continue
+    }
+    let keyRegion = entryRegion
+    if (separator >= 0) {
+      try {
+        keyRegion = normalizeRegion(line.slice(separator + 4), entryRegion)
+      } catch {
+        invalid++
+        continue
+      }
     }
     if (existing.has(key)) {
       skipped++
       continue
     }
     existing.add(key)
-    // 本批导入的 Key 共用同一个区域，后续可在卡片上逐个换区
-    const entry: KeyEntry = { id: randomUUID(), key, region: entryRegion, createdAt: Date.now() }
+    const entry: KeyEntry = { id: randomUUID(), key, region: keyRegion, createdAt: Date.now() }
     data.keys.push(entry)
     added++
   }
@@ -463,7 +474,7 @@ async function rebindEndpointsForRegion(nextRegion: string): Promise<boolean> {
 export async function selectKey(id: string): Promise<{ data: KeyGatewayData; status: KeyGatewayStatus }> {
   const data = getKeyData()
   if (!data.enabled) throw new Error('API Key 网关未开启，请开启网关后再切换')
-  const target = data.keys.find((entry) => entry.id === id)
+  const target = data.keys.find((entry) => entry.id === id && !isTrashed(entry))
   if (!target) throw new Error('未找到该 API Key')
   data.activeKeyId = id
   setKeyData(data)
@@ -606,7 +617,7 @@ export async function enableGateway(
   validatePorts(data.ports.krs, data.ports.cps)
   if (!data.keys.length) throw new Error('请先添加 API Key，再开启网关')
   const selectedId = keyId ?? data.activeKeyId
-  const selected = data.keys.find((entry) => entry.id === selectedId)
+  const selected = data.keys.find((entry) => entry.id === selectedId && !isTrashed(entry))
   if (!selected) throw new Error('请先选择一个 API Key，再开启网关')
   if (!isKiroInstalled()) throw new Error('未找到 Kiro IDE 用户数据目录，请先安装并启动一次 Kiro IDE')
   // 旧版 Kiro 不读端点覆盖，写进去只会得到一个「配置写对了但请求照旧」的假成功
@@ -618,14 +629,15 @@ export async function enableGateway(
   const forcedNote = conflict ? await releaseConflictingGateways(conflict) : ''
 
   const pendingCredential = { id: selected.id, key: selected.key }
+  let starting = true
   let applied: Awaited<ReturnType<typeof applyEndpointOverride>> | null = null
   try {
     // 启用提交前持久态仍为“关闭且无当前 Key”，局部凭证只服务于启动窗口。
     await startGateway(
       data.ports.krs,
       data.ports.cps,
-      () => activeCredential() ?? pendingCredential,
-      region,
+      () => starting ? pendingCredential : activeCredential(),
+      () => starting ? selected.region : region(),
       emitObservationStatus
     )
     applied = await applyEndpointOverride(data.ports.krs, data.ports.cps, selected.region)
@@ -633,7 +645,7 @@ export async function enableGateway(
     // 异步启动期间 Key 可能被删除，提交前重新读取并复验。
     const latest = getKeyData()
     const latestSelected = latest.keys.find((entry) => entry.id === selected.id)
-    if (!latestSelected || latestSelected.key !== selected.key) {
+    if (!latestSelected || isTrashed(latestSelected) || latestSelected.key !== selected.key) {
       throw new Error('所选 API Key 已被删除或替换，请重新选择')
     }
     latest.activeKeyId = selected.id
@@ -641,6 +653,7 @@ export async function enableGateway(
     if (!latest.originalEndpoints) latest.originalEndpoints = applied.original
     latest.settingsPath = applied.settingsPath
     setKeyData(latest)
+    starting = false
     // 端点刚写好就挂守护：Kiro IDE 启动时会把这两个键按自身内存回写清空
     startEndpointWatch(data.ports)
     log('info', `[KeyGateway] 已开启接管，settings=${applied.settingsPath}`)

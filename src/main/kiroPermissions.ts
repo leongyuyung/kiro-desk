@@ -43,6 +43,7 @@ import {
 } from './store'
 import { log } from './logger'
 import { writeFileAtomic } from './utils'
+import { appendManagedPermissionRules, stripManagedPermissionBlock, validatePermissionYaml } from './permissionsYaml'
 import {
   isKiroInstalled,
   kiroSettingsPath,
@@ -148,9 +149,9 @@ function trustedTarget(state: TrustedState): ShellAutoApproveTarget {
     writable: state.installed,
     note: state.installed
       ? state.wildcard && state.denylist.length > 0
-        ? `命令拒绝名单里还有 ${state.denylist.length} 项，它的优先级高于放行`
+        ? `${state.denylist.length} command deny rules have higher priority than allow rules`
         : undefined
-      : '未检测到 Kiro IDE 的用户数据目录，跳过该项'
+      : 'Kiro IDE user data folder not found; this target was skipped'
   }
 }
 
@@ -209,15 +210,7 @@ async function restoreTrusted(backup?: ShellApproveSettingsBackup): Promise<void
 
 /** 去掉本应用写入的标记块，返回剩余文本 */
 function stripManagedBlock(text: string): string {
-  const pattern = new RegExp(
-    `\\n*${escapeRegExp(BEGIN_MARK)}[\\s\\S]*?${escapeRegExp(END_MARK)}[^\\n]*\\n?`,
-    'g'
-  )
-  return text.replace(pattern, '\n')
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return stripManagedPermissionBlock(text)
 }
 
 interface RuleBlock {
@@ -287,7 +280,7 @@ const MANAGED_CAP_SET = new Set<string>(MANAGED_CAPABILITIES)
 /** 某个能力是否已存在不带 match 的 allow：这正是对它无条件放行的判定条件 */
 function hasUnconditionalAllow(blocks: RuleBlock[], capability: string): boolean {
   return blocks.some(
-    (rule) => rule.capability === capability && rule.effect === 'allow' && !rule.hasMatch
+    (rule) => (rule.capability === capability || rule.capability === 'all') && rule.effect === 'allow' && !rule.hasMatch
   )
 }
 
@@ -319,10 +312,15 @@ function writeAtomic(file: string, content: string): Promise<void> {
 function yamlBlockedReason(yamlText: string | null, jsonText: string | null): string | undefined {
   const yamlEmpty = !yamlText || !yamlText.trim()
   if (yamlEmpty && jsonText && jsonText.trim()) {
-    return '当前生效的是 permissions.json；YAML 一旦创建会覆盖它的优先级，请先手动把规则迁移到 permissions.yaml'
+    return 'permissions.json is active. Creating YAML would take priority; migrate the rules to permissions.yaml first.'
   }
   if (!yamlEmpty && !/^\s*rules\s*:/m.test(yamlText as string)) {
-    return 'permissions.yaml 缺少 rules 顶层键，格式无法识别，已跳过自动修改'
+    return 'permissions.yaml has no top-level rules key; automatic changes were skipped.'
+  }
+  if (!yamlEmpty) {
+    try { validatePermissionYaml(stripManagedBlock(yamlText as string)) } catch (error) {
+      return `Could not parse permissions.yaml; the file was not changed: ${(error as Error).message}`
+    }
   }
   return undefined
 }
@@ -348,7 +346,7 @@ async function readYamlState(): Promise<YamlState> {
     path: file,
     text,
     fileExists: yamlText !== null,
-    managed: text.includes(BEGIN_MARK),
+    managed: text.includes(BEGIN_MARK) && (() => { try { validatePermissionYaml(text); return true } catch { return false } })(),
     unconditionalAllow: hasAllManagedUnconditionalAllow(text),
     deniedCaps: findManagedDenies(text),
     blockedReason: yamlBlockedReason(yamlText, jsonText)
@@ -366,15 +364,15 @@ function yamlTarget(state: YamlState): ShellAutoApproveTarget {
     note:
       state.blockedReason ??
       (state.managed && state.deniedCaps.length
-        ? `同一份配置里存在 ${state.deniedCaps.join('、')} 的 deny 规则，它的优先级高于放行`
+        ? `Deny rules for ${state.deniedCaps.join(', ')} have higher priority than allow rules`
         : undefined)
   }
 }
 
 async function applyYamlBlock(state: YamlState): Promise<ShellApproveYamlBackup> {
-  const backup: ShellApproveYamlBackup = { existed: state.fileExists, content: state.text }
-  const base = state.text.trim() ? `${state.text.replace(/\s*$/, '')}\n` : 'rules:\n'
-  await writeAtomic(state.path, `${base}${MANAGED_BLOCK}\n`)
+  const backup: ShellApproveYamlBackup = { existed: state.fileExists, content: stripManagedBlock(state.text) }
+  const next = appendManagedPermissionRules(state.text, MANAGED_BLOCK)
+  await writeAtomic(state.path, next)
   return backup
 }
 
@@ -382,7 +380,9 @@ async function restoreYaml(backup?: ShellApproveYamlBackup): Promise<void> {
   const file = permissionsYamlPath()
   if (backup) {
     if (backup.existed) {
-      await writeAtomic(file, backup.content)
+      const content = stripManagedBlock(backup.content)
+      validatePermissionYaml(content)
+      await writeAtomic(file, content)
     } else {
       // 原本没有这个文件：删掉我们创建的那一份，让 Kiro 回到默认行为
       await fs.unlink(file).catch(() => undefined)
@@ -414,13 +414,13 @@ function buildStatus(trusted: TrustedState, yaml: YamlState): ShellAutoApproveSt
   const denyReasons: string[] = []
   if (trusted.denylist.length) {
     denyReasons.push(
-      `kiroAgent.commandDenylist 中有 ${trusted.denylist.length} 项拒绝规则（${trusted.denylist
+      `kiroAgent.commandDenylist contains ${trusted.denylist.length} deny rules (${trusted.denylist
         .slice(0, 3)
-        .join('、')}${trusted.denylist.length > 3 ? '…' : ''}）`
+        .join(', ')}${trusted.denylist.length > 3 ? '…' : ''})`
     )
   }
   if (yaml.deniedCaps.length) {
-    denyReasons.push(`permissions.yaml 中存在 ${yaml.deniedCaps.join('、')} 的 deny 规则`)
+    denyReasons.push(`permissions.yaml contains deny rules for ${yaml.deniedCaps.join(', ')}`)
   }
 
   return {
@@ -431,10 +431,10 @@ function buildStatus(trusted: TrustedState, yaml: YamlState): ShellAutoApproveSt
     hasBackup: getShellApproveBackup() !== null,
     externalAllow: applied.length === 0 && yaml.unconditionalAllow,
     denyConflict: applied.length > 0 && denyReasons.length > 0,
-    denyConflictReason: denyReasons.length ? denyReasons.join('；') : undefined,
+    denyConflictReason: denyReasons.length ? denyReasons.join('; ') : undefined,
     blockedReason: writable.length
       ? undefined
-      : targets.map((t) => t.note).filter(Boolean).join('；') || '没有可写入的 Kiro 配置',
+      : targets.map((t) => t.note).filter(Boolean).join('; ') || 'No writable Kiro configuration found',
     targets
   }
 }

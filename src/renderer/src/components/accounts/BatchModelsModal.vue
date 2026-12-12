@@ -61,9 +61,9 @@ function email(account: Account): string {
 const EXPORT_FIELDS: BatchModelsField<Account>[] = [
   {
     key: 'email',
-    label: '邮箱',
+    label: 'Email',
     text: (row) => row.item.email,
-    column: { title: '邮箱', width: 36 },
+    column: { title: 'Email', width: 36 },
     cell: (row) => row.item.email
   }
 ]
@@ -72,11 +72,11 @@ const EXPORT_FIELDS: BatchModelsField<Account>[] = [
 <template>
   <BatchModelsModalBase
     :items="props.accounts"
-    noun="账号"
-    alert="按列表顺序逐个向 Kiro 官方查询每个账号可用的模型，单个失败不影响后续账号。不同订阅档位能用的模型可能不同。"
-    empty-text="这一档下没有账号"
-    export-label="下载 JSON"
-    gone-text="这些账号已不在账号列表里"
+    noun="accounts"
+    alert="Checks available models for each account in list order and continues after errors. Model access can vary by plan."
+    empty-text="No accounts in this plan"
+    export-label="Download JSON"
+    gone-text="These accounts were removed from the list"
     message-key="batch-models-abort"
     file-prefix="models-"
     :fields="EXPORT_FIELDS"
@@ -89,8 +89,8 @@ const EXPORT_FIELDS: BatchModelsField<Account>[] = [
       <!-- 点击复制完整邮箱（不受隐私打码影响），悬停高亮提示可点 -->
       <span
         class="row-email"
-        title="点击复制邮箱"
-        @click="copyText(item.email, '已复制邮箱')"
+        title="Copy email"
+        @click="copyText(item.email, 'Email copied')"
       >{{ email(item) }}</span>
       <a-tag :bordered="false" class="kal-batch-tier-tag">{{ subscriptionLabel(item.subscription) }}</a-tag>
     </template>

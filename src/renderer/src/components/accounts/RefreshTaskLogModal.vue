@@ -11,14 +11,15 @@ import { DeleteOutlined, ProfileOutlined, SyncOutlined } from '@ant-design/icons
 import { kindSteps, useRefreshLogStore } from '@/stores/refreshLog'
 import { useAccountsStore } from '@/stores/accounts'
 import { useKeysStore } from '@/stores/keys'
-import { formatDateTime } from '@/utils/format'
 import { now } from '@/utils/now'
 import {
-  REFRESH_KIND_TEXT,
+
   REFRESH_STATUS_META,
   REFRESH_TABLE_BODY_STYLE
 } from '@/components/accounts/refreshTaskMeta'
 import type { RefreshStepCount, RefreshTaskLog, RefreshTaskScope } from '@shared/types'
+
+const KIND_TEXT = { key: 'Credentials', usage: 'Usage', both: 'Credentials and usage', apikey: 'API key usage' } as const
 
 const props = withDefaults(defineProps<{ scope?: RefreshTaskScope }>(), { scope: 'account' })
 const open = defineModel<boolean>('open', { default: false })
@@ -29,7 +30,7 @@ const keysStore = useKeysStore()
 
 const isKeyScope = computed(() => props.scope === 'apikey')
 const scopeLogs = computed(() => logStore.logsOf(props.scope))
-const titleText = computed(() => (isKeyScope.value ? 'API Key 刷新任务' : '账号刷新任务'))
+const titleText = computed(() => (isKeyScope.value ? 'API key refresh tasks' : 'account refresh tasks'))
 
 /** 这一类当前是否有可终止的任务 */
 const canAbort = computed(() =>
@@ -58,30 +59,30 @@ function durationText(log: RefreshTaskLog): string {
   const end = log.finishedAt ?? (log.status === 'running' ? now.value : undefined)
   if (!end) return '-'
   const seconds = Math.max(0, Math.round((end - log.startedAt) / 1000))
-  if (seconds < 60) return `${seconds} 秒`
+  if (seconds < 60) return `${seconds} seconds`
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes} 分 ${seconds % 60} 秒`
-  return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`
+  if (minutes < 60) return `${minutes} min ${seconds % 60} seconds`
+  return `${Math.floor(minutes / 60)} hours ${minutes % 60} min`
 }
 
 /** API Key 只有用量积分这一步，不显示密钥刷新列 */
 const columns = computed(() => [
-  { title: '开始时间', key: 'startedAt', width: 170 },
-  { title: '刷新类型', key: 'kind', width: 180 },
-  { title: '触发', key: 'trigger', width: 70 },
+  { title: 'Started', key: 'startedAt', width: 170 },
+  { title: 'Type', key: 'kind', width: 180 },
+  { title: 'Trigger', key: 'trigger', width: 70 },
   {
-    title: isKeyScope.value ? 'Key 数' : '账号数',
+    title: isKeyScope.value ? 'Keys' : 'Accounts',
     key: 'total',
     width: 80,
     align: 'right' as const
   },
   ...(isKeyScope.value
     ? []
-    : [{ title: '密钥刷新', key: 'keyStep', width: 120, align: 'center' as const }]),
-  { title: '用量积分刷新', key: 'usageStep', width: 120, align: 'center' as const },
-  { title: '耗时', key: 'duration', width: 120 },
-  { title: '状态', key: 'status', width: 130 },
-  { title: '操作', key: 'action', width: 140, fixed: 'right' as const }
+    : [{ title: 'Credentials', key: 'keyStep', width: 120, align: 'center' as const }]),
+  { title: 'Usage', key: 'usageStep', width: 120, align: 'center' as const },
+  { title: 'Duration', key: 'duration', width: 120 },
+  { title: 'Status', key: 'status', width: 130 },
+  { title: 'Actions', key: 'action', width: 140, fixed: 'right' as const }
 ])
 
 /** 某一步的成功 / 失败数；这类任务不含这一步时返回 null，显示为「-」 */
@@ -97,12 +98,12 @@ function stepCell(log: RefreshTaskLog, columnKey: unknown): RefreshStepCount | n
 function abortTask(log: RefreshTaskLog): void {
   if (isKeyScope.value) keysStore.abortRefresh()
   else accountsStore.abortRefresh(log.kind === 'usage' ? 'usage' : 'key')
-  message.info('已请求终止，等手上的请求返回后停止')
+  message.info('Stop requested; waiting for current requests to finish')
 }
 
 async function clearAll(): Promise<void> {
   const cleared = await logStore.clear(props.scope)
-  message.success(`已清空 ${cleared} 条任务日志`)
+  message.success(`Cleared ${cleared} task logs`)
 }
 </script>
 
@@ -117,23 +118,23 @@ async function clearAll(): Promise<void> {
     <template #title>
       <span class="title">
         <ProfileOutlined />
-        任务管理
-        <span class="muted subtitle">保留最近 30 次{{ titleText }}</span>
+        Task history
+        <span class="muted subtitle">Last 30 {{ titleText }}</span>
       </span>
     </template>
 
     <div class="toolbar">
-      <span class="muted">共 {{ scopeLogs.length }} 条</span>
+      <span class="muted">{{ scopeLogs.length }} tasks</span>
       <a-space>
-        <a-tooltip title="重新读取">
+        <a-tooltip title="Reload">
           <a-button size="middle" :loading="loading" @click="reload">
             <template #icon><SyncOutlined /></template>
           </a-button>
         </a-tooltip>
         <a-popconfirm
-          title="清空全部任务日志？进行中的任务会保留。"
-          ok-text="清空"
-          cancel-text="取消"
+          title="Clear task history? Running tasks will be retained."
+          ok-text="Clear"
+          cancel-text="Cancel"
           @confirm="clearAll"
         >
           <a-button size="middle" danger :disabled="!scopeLogs.length">
@@ -154,13 +155,13 @@ async function clearAll(): Promise<void> {
         :scroll="{ x: 1100, y: '100%' }"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'startedAt'">{{ formatDateTime(record.startedAt) }}</template>
+          <template v-if="column.key === 'startedAt'">{{ new Date(record.startedAt).toLocaleString('en-US') }}</template>
           <template v-else-if="column.key === 'kind'">
-            {{ REFRESH_KIND_TEXT[(record as RefreshTaskLog).kind] }}
+            {{ KIND_TEXT[(record as RefreshTaskLog).kind] }}
           </template>
           <template v-else-if="column.key === 'trigger'">
             <a-tag :color="record.trigger === 'auto' ? 'blue' : 'purple'" :bordered="false">
-              {{ record.trigger === 'auto' ? '自动' : '手动' }}
+              {{ record.trigger === 'auto' ? 'Automatic' : 'Manual' }}
             </a-tag>
           </template>
           <template v-else-if="column.key === 'total'">{{ record.total }}</template>
@@ -180,7 +181,7 @@ async function clearAll(): Promise<void> {
               :color="REFRESH_STATUS_META[(record as RefreshTaskLog).status].color"
               :bordered="false"
             >
-              {{ REFRESH_STATUS_META[(record as RefreshTaskLog).status].text }}
+              {{ ({ running: 'Running', done: 'Completed', aborted: 'Stopped' } as const)[(record as RefreshTaskLog).status] }}
               <template v-if="record.status === 'running'">
                 {{ record.success + record.failed }}/{{ record.total }}
               </template>
@@ -189,19 +190,19 @@ async function clearAll(): Promise<void> {
           <template v-else-if="column.key === 'action'">
             <a-space :size="0">
               <a-button type="link" size="middle" @click="logStore.openDetail(record.id)">
-                查看
+                View
               </a-button>
               <template v-if="record.status === 'running' && canAbort">
-                <span v-if="aborting" class="muted aborting">正在终止…</span>
+                <span v-if="aborting" class="muted aborting">Stopping…</span>
                 <a-popconfirm
                   v-else
-                  title="终止本轮刷新？剩下的账号本轮不再刷新。"
-                  ok-text="终止"
-                  cancel-text="取消"
+                  title="Stop this refresh? Remaining accounts will be skipped."
+                  ok-text="Stop"
+                  cancel-text="Cancel"
                   :ok-button-props="{ danger: true }"
                   @confirm="abortTask(record)"
                 >
-                  <a-button type="link" size="middle" danger>中止</a-button>
+                  <a-button type="link" size="middle" danger>Stop</a-button>
                 </a-popconfirm>
               </template>
             </a-space>

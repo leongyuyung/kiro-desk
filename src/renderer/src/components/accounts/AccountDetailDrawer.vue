@@ -1,33 +1,22 @@
 <script setup lang="ts">
-import { computed, ref, type Component } from 'vue'
+import { computed, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import {
-  CodeOutlined,
-  CopyOutlined,
-  DownOutlined,
-  UploadOutlined,
-  EyeInvisibleOutlined,
-  EyeOutlined,
-  GlobalOutlined,
-  LoginOutlined,
-  LogoutOutlined,
-  ThunderboltOutlined
-} from '@ant-design/icons-vue'
+import '@/components/common/detail-drawer.css'
+import DetailCreditUsage from '@/components/common/DetailCreditUsage.vue'
+import { DownOutlined } from '@ant-design/icons-vue'
 import ExportAccountsModal from '@/components/accounts/ExportAccountsModal.vue'
 import { useAccountsStore, type AccountLoginAction } from '@/stores/accounts'
 import { useSettingsStore } from '@/stores/settings'
 import {
   IDP_META,
   STATUS_META,
-  subscriptionMeta,
-  formatCreditsPair,
   formatDate,
   formatDateTime,
-  subscriptionLabel,
-  usageColor
+  subscriptionLabel
 } from '@/utils/format'
-import { displayEmail, displayName, displayNote } from '@/utils/display'
+import { displayEmail, displayName, displayNote, maskSensitive } from '@/utils/display'
 import { usePrivacy } from '@/composables/usePrivacy'
+import { useSecretReveal } from '@/composables/useSecretReveal'
 import { toPlain } from '@/utils/ipc'
 import { copyText, notifyResult } from '@/utils/ui'
 import { regionLabel } from '@shared/regions'
@@ -43,7 +32,7 @@ const emit = defineEmits<{ close: []; login: [action: AccountLoginAction, accoun
 const accountsStore = useAccountsStore()
 const settingsStore = useSettingsStore()
 
-const showSecrets = ref(false)
+const { showSecrets, showPassword } = useSecretReveal(() => props.account?.id)
 const busy = ref(false)
 const exportOpen = ref(false)
 const portalOpening = ref(false)
@@ -85,7 +74,7 @@ const tokenExpiry = computed(() => {
   const expired = expiresAt <= Date.now()
   const minutes = Math.round((expiresAt - Date.now()) / 60_000)
   return {
-    text: expired ? `已于 ${formatDateTime(expiresAt)} 过期` : `${formatDateTime(expiresAt)}（约 ${minutes} 分钟后）`,
+    text: expired ? `Expired ${formatDateTime(expiresAt)}` : `${formatDateTime(expiresAt)}(in about ${minutes} min)`,
     expired
   }
 })
@@ -93,12 +82,10 @@ const tokenExpiry = computed(() => {
 function mask(value?: string): string {
   if (!value) return '-'
   if (showSecrets.value) return value
-  return `${value.slice(0, 8)}${'•'.repeat(24)}${value.slice(-6)}`
+  return maskSensitive(value)
 }
 
 /** 注册密码单独的显隐开关，与凭证区互不影响 */
-const showPassword = ref(false)
-
 /**
  * 遮挡注册密码：只露首尾各一位，中间固定 8 个星号。
  * 中间位数与真实长度无关，避免从展示长度反推出密码位数。
@@ -106,14 +93,12 @@ const showPassword = ref(false)
 function maskPassword(value?: string): string {
   if (!value) return '-'
   if (showPassword.value) return value
-  const first = value.slice(0, 1)
-  const last = value.length > 1 ? value.slice(-1) : ''
-  return `${first}${'*'.repeat(8)}${last}`
+  return maskSensitive(value, 1, 1, '********')
 }
 
 function copy(label: string, value?: string): void {
-  if (!value) return void message.warning(`${label} 为空`)
-  copyText(value, `${label} 已复制`)
+  if (!value) return void message.warning(`No ${label} to copy`)
+  copyText(value, `${label} copied`)
 }
 
 /** 凭证区展示的字段，顺序即界面顺序 */
@@ -137,7 +122,7 @@ async function openPortal(): Promise<void> {
   try {
     // 响应式代理无法结构化克隆，过 IPC 前先剥成普通对象
     const res = await window.api.openAccountPortal(toPlain(target))
-    if (!res.success) return void message.error(res.error || '打开官网失败')
+    if (!res.success) return void message.error(res.error || 'Could not open the Kiro portal')
   } finally {
     portalOpening.value = false
   }
@@ -149,9 +134,9 @@ async function act(kind: 'refresh' | 'check'): Promise<void> {
   busy.value = true
   try {
     if (kind === 'refresh') {
-      notifyResult(await accountsStore.refreshToken(target.id), { success: '密钥已刷新' })
+      notifyResult(await accountsStore.refreshToken(target.id), { success: 'Credentials refreshed' })
     } else {
-      notifyResult(await accountsStore.checkStatus(target.id), { success: '用量已更新' })
+      notifyResult(await accountsStore.checkStatus(target.id), { success: 'Usage refreshed' })
     }
   } finally {
     busy.value = false
@@ -162,7 +147,6 @@ async function act(kind: 'refresh' | 'check'): Promise<void> {
 interface LoginButton {
   action: AccountLoginAction
   label: string
-  icon: Component
   primary?: boolean
   danger?: boolean
 }
@@ -173,14 +157,14 @@ const loginButtons = computed<LoginButton[]>(() => {
   if (!a) return []
   const buttons: LoginButton[] = [
     a.isActive
-      ? { action: 'logout', label: '退出 Kiro IDE', icon: LogoutOutlined, danger: true }
-      : { action: 'switch', label: '登录 Kiro IDE', icon: LoginOutlined, primary: true },
+      ? { action: 'logout', label: 'Sign out of Kiro IDE', danger: true }
+      : { action: 'switch', label: 'Sign in to Kiro IDE', primary: true },
     a.isActiveCli
-      ? { action: 'logout-cli', label: '退出 Kiro CLI（含 KiroCrew）', icon: CodeOutlined, danger: true }
-      : { action: 'cli-login', label: '登录 Kiro CLI（含 KiroCrew）', icon: CodeOutlined, primary: true }
+      ? { action: 'logout-cli', label: 'Sign out of Kiro CLI and KiroCrew', danger: true }
+      : { action: 'cli-login', label: 'Sign in to Kiro CLI and KiroCrew', primary: true }
   ]
   if (!a.isActive && !a.isActiveCli) {
-    buttons.push({ action: 'login-all', label: '全部登录', icon: ThunderboltOutlined, primary: true })
+    buttons.push({ action: 'login-all', label: 'Sign in to IDE and CLI', primary: true })
   }
   return buttons
 })
@@ -197,8 +181,9 @@ const loginBusy = computed(() =>
 
 <template>
   <a-drawer
+    root-class-name="desk-detail-drawer"
     :open="!!account"
-    :title="email || '账号详情'"
+    :title="email || 'Account details'"
     :width="drawerWidth"
     placement="right"
     @close="emit('close')"
@@ -206,150 +191,120 @@ const loginBusy = computed(() =>
     <template v-if="account">
       <a-alert
         v-if="account.lastError"
+        class="detail-error"
         type="error"
         show-icon
         :message="account.lastError"
-        style="margin-bottom: 16px"
       />
 
-      <div class="section-title">基本信息</div>
-      <a-descriptions :column="1" size="small" bordered style="margin-bottom: 18px">
-        <a-descriptions-item label="状态">
-          <a-tag :color="STATUS_META[account.status].color">{{ STATUS_META[account.status].text }}</a-tag>
-          <a-tag v-if="account.isActive" color="green">IDE 使用中</a-tag>
-          <a-tag v-if="account.isActiveCli" color="blue">CLI 使用中</a-tag>
+      <h3 class="detail-section-heading">Details</h3>
+      <a-descriptions class="detail-fields" :column="1" size="small" bordered>
+        <a-descriptions-item label="Status">
+          <a-tag class="detail-state" :color="STATUS_META[account.status].color">{{ STATUS_META[account.status].text }}</a-tag>
+          <a-tag class="detail-state" v-if="account.isActive" color="green">In use by IDE</a-tag>
+          <a-tag class="detail-state" v-if="account.isActiveCli" color="blue">In use by CLI</a-tag>
         </a-descriptions-item>
-        <a-descriptions-item label="登录方式">
-          <a-tag :color="IDP_META[account.idp].color">{{ IDP_META[account.idp].text }}</a-tag>
+        <a-descriptions-item label="Sign-in method">
+          <span class="detail-provider">{{ IDP_META[account.idp].text }}</span>
           <span class="muted">{{ account.credentials.authMethod }}</span>
         </a-descriptions-item>
-        <a-descriptions-item label="昵称">{{ nickname }}</a-descriptions-item>
-        <a-descriptions-item label="备注">{{ note || '-' }}</a-descriptions-item>
+        <a-descriptions-item label="Nickname">{{ nickname }}</a-descriptions-item>
+        <a-descriptions-item label="Note">{{ note || '-' }}</a-descriptions-item>
         <a-descriptions-item label="User ID">
           <span class="mono">{{ account.userId || '-' }}</span>
         </a-descriptions-item>
-        <a-descriptions-item label="区域">
+        <a-descriptions-item label="Region">
           {{ regionLabel(account.credentials.region) }}
         </a-descriptions-item>
-        <a-descriptions-item label="注册密码">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
-            <span class="mono">{{ maskPassword(account.password) }}</span>
-            <a-space v-if="account.password" :size="0">
-              <a-button type="link" size="small" @click="showPassword = !showPassword">
-                <template #icon>
-                  <EyeInvisibleOutlined v-if="showPassword" />
-                  <EyeOutlined v-else />
-                </template>
-                {{ showPassword ? '隐藏' : '显示' }}
+        <a-descriptions-item label="Registration password">
+          <div class="cell-row">
+            <span class="mono cell-key">{{ maskPassword(account.password) }}</span>
+            <a-space v-if="account.password" class="cell-actions" :size="4">
+              <a-button type="link" size="small" :aria-label="showPassword ? 'Hide registration password' : 'Show registration password'" @click="showPassword = !showPassword">
+                {{ showPassword ? 'Hide' : 'Show' }}
               </a-button>
-              <a-button type="link" size="small" @click="copy('注册密码', account.password)">
-                <template #icon><CopyOutlined /></template>
-                复制
+              <a-button type="link" size="small" @click="copy('Registration password', account.password)">
+                Copy
               </a-button>
             </a-space>
           </div>
         </a-descriptions-item>
-        <a-descriptions-item label="添加时间">{{ formatDateTime(account.createdAt) }}</a-descriptions-item>
-        <a-descriptions-item label="最后检查">{{ formatDateTime(account.lastCheckedAt) }}</a-descriptions-item>
+        <a-descriptions-item label="Added">{{ formatDateTime(account.createdAt) }}</a-descriptions-item>
+        <a-descriptions-item label="Last checked">{{ formatDateTime(account.lastCheckedAt) }}</a-descriptions-item>
       </a-descriptions>
 
-      <div class="section-title">订阅</div>
-      <a-descriptions :column="1" size="small" bordered style="margin-bottom: 18px">
-        <a-descriptions-item label="套餐">
-          <a-tag :color="subscriptionMeta(account.subscription.type).color">
-            {{ subscriptionLabel(account.subscription) }}
-          </a-tag>
+      <h3 class="detail-section-heading">Subscription</h3>
+      <a-descriptions class="detail-fields" :column="1" size="small" bordered>
+        <a-descriptions-item label="Plan">
+          <span class="detail-plan">{{ subscriptionLabel(account.subscription) }}</span>
         </a-descriptions-item>
-        <a-descriptions-item label="原始类型">
+        <a-descriptions-item label="Original plan type">
           <span class="mono">{{ account.subscription.rawType || '-' }}</span>
         </a-descriptions-item>
-        <a-descriptions-item label="下次重置">
+        <a-descriptions-item label="Next reset">
           {{ formatDate(account.usage.nextResetDate) }}
           <span v-if="account.subscription.daysRemaining !== undefined" class="muted">
-            （{{ account.subscription.daysRemaining }} 天后）
+            ({{ account.subscription.daysRemaining }} days from now)
           </span>
         </a-descriptions-item>
       </a-descriptions>
 
-      <div class="section-title">积分与用量</div>
-      <a-progress
-        :percent="Math.min(100, Math.round((account.usage.percentUsed || 0) * 1000) / 10)"
-        :stroke-color="usageColor(account.usage.percentUsed || 0)"
+      <h3 class="detail-section-heading">Credits and usage</h3>
+      <DetailCreditUsage
+        :used="account.usage.current"
+        :total="account.usage.limit"
+        :percent="account.usage.percentUsed"
+        :precision="precision"
+        :label="account.usage.resourceDetail?.displayNamePlural"
+        :unreported="account.usage.lastUpdated === 0 && account.usage.current === 0 && account.usage.limit === 0 && account.usage.baseLimit == null"
+        :base-used="account.usage.baseCurrent"
+        :base-total="account.usage.baseLimit"
+        :trial-used="account.usage.freeTrialCurrent"
+        :trial-total="account.usage.freeTrialLimit"
+        :trial-expiry="account.usage.freeTrialExpiry"
+        :bonuses="account.usage.bonuses"
       />
-      <p class="muted" style="margin: 4px 0 12px">
-        总计 {{ formatCreditsPair(account.usage.current, account.usage.limit, precision) }}
-        {{ account.usage.resourceDetail?.displayNamePlural || 'Credits' }}
-      </p>
-
-      <a-descriptions :column="1" size="small" bordered style="margin-bottom: 18px">
-        <a-descriptions-item label="基础额度">
-          {{ formatCreditsPair(account.usage.baseCurrent, account.usage.baseLimit, precision) }}
-        </a-descriptions-item>
-        <a-descriptions-item v-if="account.usage.freeTrialLimit" label="试用额度">
-          {{ formatCreditsPair(account.usage.freeTrialCurrent, account.usage.freeTrialLimit, precision) }}
-          <span v-if="account.usage.freeTrialExpiry" class="muted">
-            （{{ formatDate(account.usage.freeTrialExpiry) }} 到期）
-          </span>
-        </a-descriptions-item>
-        <!-- 奖励额度（试用赠送、首充赠送等）：紧跟在基础 / 试用额度下面，各占一行 -->
-        <a-descriptions-item
-          v-for="bonus in account.usage.bonuses || []"
-          :key="bonus.code || bonus.name"
-          :label="bonus.name || '奖励额度'"
-        >
-          <div>
-            {{ formatCreditsPair(bonus.current, bonus.limit, precision) }}
-            <span v-if="bonus.expiresAt" class="muted">
-              （{{ formatDate(bonus.expiresAt) }} 到期）
-            </span>
-          </div>
-          <div
-            v-if="bonus.bonusType || bonus.description"
-            class="muted"
-            style="font-size: 12px; margin-top: 2px"
-          >
-            {{ [bonus.bonusType, bonus.description].filter(Boolean).join(' • ') }}
-          </div>
-        </a-descriptions-item>
-        <a-descriptions-item v-if="account.usage.resourceDetail?.overageRate" label="超额费率">
+      <a-descriptions
+        v-if="account.usage.resourceDetail?.overageRate"
+        class="detail-fields detail-credit-overage"
+        :column="1"
+        size="small"
+        bordered
+      >
+        <a-descriptions-item label="Overage rate">
           {{ account.usage.resourceDetail.currency }} {{ account.usage.resourceDetail.overageRate }} /
           {{ account.usage.resourceDetail.unit }}
-          <a-tag :color="account.usage.resourceDetail.overageEnabled ? 'orange' : 'default'">
-            {{ account.usage.resourceDetail.overageEnabled ? '已开启' : '未开启' }}
+          <a-tag class="detail-state" :color="account.usage.resourceDetail.overageEnabled ? 'orange' : 'default'">
+            {{ account.usage.resourceDetail.overageEnabled ? 'On' : 'Off' }}
           </a-tag>
         </a-descriptions-item>
       </a-descriptions>
 
-      <div class="section-title" style="margin-top: 6px">
-        凭证
-        <a-button type="link" size="small" @click="showSecrets = !showSecrets">
-          <template #icon>
-            <EyeInvisibleOutlined v-if="showSecrets" />
-            <EyeOutlined v-else />
-          </template>
-          {{ showSecrets ? '隐藏' : '显示' }}
+      <div class="detail-heading-with-action">
+        <h3 class="detail-section-heading">Credentials</h3>
+        <a-button type="link" size="small" :aria-label="showSecrets ? 'Hide credentials' : 'Show credentials'" @click="showSecrets = !showSecrets">
+          {{ showSecrets ? 'Hide' : 'Show' }}
         </a-button>
       </div>
 
       <a-alert
         :type="tokenExpiry.expired ? 'warning' : 'info'"
         show-icon
-        style="margin-bottom: 10px"
-        :message="`Access Token 有效期至：${tokenExpiry.text}`"
+        class="detail-token-expiry"
+        :message="`Access token expiry: ${tokenExpiry.text}`"
       />
 
-      <a-space direction="vertical" style="width: 100%" :size="10">
-        <div v-for="field in credentialFields" :key="field.label">
-          <div style="display: flex; align-items: center; justify-content: space-between">
-            <span class="muted" style="font-size: 12px">{{ field.label }}</span>
-            <a-button type="link" size="small" @click="copy(field.label, field.value)">
-              <template #icon><CopyOutlined /></template>
-              复制
+      <dl class="detail-secret-list">
+        <div v-for="field in credentialFields" :key="field.label" class="detail-secret-row">
+          <dt>{{ field.label }}</dt>
+          <dd class="cell-row">
+            <span class="mono cell-key">{{ mask(field.value) }}</span>
+            <a-button type="link" size="small" class="cell-action" :aria-label="'Copy ' + field.label" @click="copy(field.label, field.value)">
+              Copy
             </a-button>
-          </div>
-          <div class="token-box mono">{{ mask(field.value) }}</div>
+          </dd>
         </div>
-      </a-space>
+      </dl>
 
       <!-- 只传当前账号，导出范围即当前账号，不受列表勾选影响 -->
       <ExportAccountsModal
@@ -360,7 +315,7 @@ const loginBusy = computed(() =>
     </template>
 
     <template v-if="account" #footer>
-      <div class="drawer-footer">
+      <div class="detail-drawer-footer">
         <!--
           「快捷登录」下拉：Kiro IDE、Kiro CLI 各一项，按该端当前是否在用此账号显示「登录」或「退出」；
           两端都没登录此账号时再给「全部登录」。和账号卡片的「登录 / 退出」下拉完全同一套规则，
@@ -368,55 +323,31 @@ const loginBusy = computed(() =>
         -->
         <a-dropdown :trigger="['click']" placement="topLeft" :disabled="loginBusy">
             <a-button type="primary" :loading="loginBusy">
-              <template #icon><LoginOutlined /></template>
-              快捷登录
+              Sign-in options
               <DownOutlined />
             </a-button>
             <template #overlay>
               <a-menu @click="onLoginMenu">
                 <a-menu-item v-for="item in loginButtons" :key="item.action" :danger="item.danger">
-                  <component :is="item.icon" />
                   {{ item.label }}
                 </a-menu-item>
               </a-menu>
             </template>
           </a-dropdown>
 
-        <div class="footer-actions">
-          <a-button :loading="busy" @click="act('refresh')">刷新密钥</a-button>
-          <a-button :loading="busy" @click="act('check')">刷新用量</a-button>
-          <a-tooltip title="用该账号凭证在私密窗口登录 Kiro 官网后台">
+        <div class="detail-footer-actions">
+          <a-button :loading="busy" @click="act('refresh')">Refresh credentials</a-button>
+          <a-button :loading="busy" @click="act('check')">Refresh usage</a-button>
+          <a-tooltip title="Open the Kiro portal in a private window with this account">
             <a-button :loading="portalOpening" @click="openPortal">
-              <template #icon><GlobalOutlined /></template>
-              前往官网
+              Open Kiro portal
             </a-button>
           </a-tooltip>
           <a-button @click="exportOpen = true">
-            <template #icon><UploadOutlined /></template>
-            导出
+            Export
           </a-button>
         </div>
       </div>
     </template>
   </a-drawer>
 </template>
-
-<style scoped>
-/* 底部：快捷登录靠左，其余操作靠右；抽屉太窄时右侧一组整体换到下一行并仍靠右 */
-.drawer-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-/* 不用 a-space：它的 wrap 模式会给每项加底部间距，和左侧按钮对不齐 */
-.footer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-left: auto;
-}
-</style>

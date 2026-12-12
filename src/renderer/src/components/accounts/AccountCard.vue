@@ -130,7 +130,7 @@ const percentText = computed(() => {
 const usageUpdatedAt = computed(() => formatCheckedAt(props.account.lastCheckedAt, now.value))
 
 /** 悬停提示里的完整更新时间，用量块、标题行与底部那行共用 */
-const updatedTitle = computed(() => `用量与积分更新于 ${formatDateTime(props.account.lastCheckedAt)}`)
+const updatedTitle = computed(() => `Usage and credits updated ${formatDateTime(props.account.lastCheckedAt)}`)
 
 /**
  * 分段用量条：固定竖条数量，按使用率点亮相应根数。
@@ -162,7 +162,7 @@ const quotaRows = computed(() => {
     rows.push({
       key: 'base',
       color: '#1677ff',
-      label: '基础',
+      label: 'Base',
       value: formatCreditsPair(usage.baseCurrent, usage.baseLimit, p),
       expiry: usage.nextResetDate ? formatDate(usage.nextResetDate) : undefined
     })
@@ -171,7 +171,7 @@ const quotaRows = computed(() => {
     rows.push({
       key: 'trial',
       color: '#722ed1',
-      label: '试用',
+      label: 'Trial',
       value: formatCreditsPair(usage.freeTrialCurrent, usage.freeTrialLimit, p),
       expiry: usage.freeTrialExpiry ? formatDate(usage.freeTrialExpiry) : undefined
     })
@@ -180,7 +180,7 @@ const quotaRows = computed(() => {
     rows.push({
       key: `bonus-${i}-${bonus.code}`,
       color: '#13c2c2',
-      label: bonus.name || '奖励',
+      label: bonus.name || 'Bonus',
       value: formatCreditsPair(bonus.current, bonus.limit, p),
       expiry: bonus.expiresAt ? formatDate(bonus.expiresAt) : undefined
     })
@@ -193,13 +193,13 @@ const tokenState = computed(() => {
   const life = tokenLife(props.account.credentials.expiresAt, 'round')
   switch (life.state) {
     case 'unknown':
-      return { text: '未知', warn: true }
+      return { text: 'Unknown', warn: true }
     case 'expired':
-      return { text: '已过期', warn: true }
+      return { text: 'Expired', warn: true }
     case 'minutes':
-      return { text: `${life.minutes} 分钟`, warn: life.minutes < 10 }
+      return { text: `${life.minutes} min`, warn: life.minutes < 10 }
     default:
-      return { text: `${life.hours} 小时`, warn: false }
+      return { text: `${life.hours} hr`, warn: false }
   }
 })
 
@@ -249,16 +249,16 @@ const inUse = computed(() => props.account.isActive || !!props.account.isActiveC
 const loginMenu = computed<MenuEntry[]>(() => {
   const entries: MenuEntry[] = [
     props.account.isActive
-      ? { key: 'logout', label: '退出 Kiro IDE', icon: LogoutOutlined, danger: true }
-      : { key: 'switch', label: '登录 Kiro IDE', icon: LoginOutlined },
+      ? { key: 'logout', label: 'Sign out of Kiro IDE', icon: LogoutOutlined, danger: true }
+      : { key: 'switch', label: 'Sign in to Kiro IDE', icon: LoginOutlined },
     props.account.isActiveCli
-      ? { key: 'logout-cli', label: '退出 Kiro CLI（含 KiroCrew）', icon: CodeOutlined, danger: true }
+      ? { key: 'logout-cli', label: 'Sign out of Kiro CLI and KiroCrew', icon: CodeOutlined, danger: true }
       : // 不按 kiro-cli 的安装情况置灰：点击后先在弹窗里做安装检测，没装时给出安装指引
-        { key: 'cli-login', label: '登录 Kiro CLI（含 KiroCrew）', icon: CodeOutlined }
+        { key: 'cli-login', label: 'Sign in to Kiro CLI and KiroCrew', icon: CodeOutlined }
   ]
   // 只有两端都未登录时才提供「全部登录」；任一端已登录就不再出现
   if (!inUse.value) {
-    entries.push({ key: 'login-all', label: '全部登录', icon: ThunderboltOutlined })
+    entries.push({ key: 'login-all', label: 'Sign in to IDE and CLI', icon: ThunderboltOutlined })
   }
   return entries
 })
@@ -270,26 +270,26 @@ const loginMenu = computed<MenuEntry[]>(() => {
 const actions = computed<CardAction[]>(() => [
   {
     id: 'login',
-    title: '登录 / 退出登录',
+    title: 'Sign-in options',
     icon: inUse.value ? LogoutOutlined : LoginOutlined,
     color: inUse.value ? '#52c41a' : undefined,
     menu: loginMenu.value
   },
   {
     id: 'refresh',
-    title: '刷新',
+    title: 'Refresh',
     icon: SyncOutlined,
     menu: [
-      { key: 'refresh-key', label: '刷新密钥', icon: KeyOutlined },
-      { key: 'refresh-usage', label: '刷新用量与积分', icon: SyncOutlined }
+      { key: 'refresh-key', label: 'Refresh credentials', icon: KeyOutlined },
+      { key: 'refresh-usage', label: 'Refresh usage and credits', icon: SyncOutlined }
     ]
   },
-  { id: 'copy-token', action: 'copy-token', title: '复制凭证 JSON', icon: CopyOutlined },
-  { id: 'test', action: 'test', title: '测活（发一次真实对话）', icon: ThunderboltOutlined },
-  { id: 'create-api-key', action: 'create-api-key', title: 'API Key 管理', icon: KeyOutlined },
-  { id: 'portal', action: 'portal', title: '前往Kiro.dev官网', icon: GlobalOutlined },
-  { id: 'edit', action: 'edit', title: '编辑', icon: EditOutlined },
-  { id: 'remove', action: 'remove', title: '删除', icon: DeleteOutlined, danger: true }
+  { id: 'copy-token', action: 'copy-token', title: 'Copy credential JSON', icon: CopyOutlined },
+  { id: 'test', action: 'test', title: 'Test with one live request', icon: ThunderboltOutlined },
+  { id: 'create-api-key', action: 'create-api-key', title: 'Manage API keys', icon: KeyOutlined },
+  { id: 'portal', action: 'portal', title: 'Open the Kiro portal', icon: GlobalOutlined },
+  { id: 'edit', action: 'edit', title: 'Edit', icon: EditOutlined },
+  { id: 'remove', action: 'remove', title: 'Delete', icon: DeleteOutlined, danger: true }
 ])
 
 /** 菜单型按钮的加载态取自其任一子动作 */
@@ -357,12 +357,12 @@ function onCardClick(): void {
         <span
           class="note"
           :title="props.account.note && !maskNoteOn ? props.account.note : undefined"
-        >备注：{{ note || '-' }}</span>
+        >Note {{ note || '-' }}</span>
       </div>
       <!-- 「使用中」按端区分：Kiro IDE 绿色、Kiro CLI 蓝色，各一个标签摆右上角 -->
       <!-- 带描边：和右边的状态标签一致，无边框的实底块摆在角上显得发虚 -->
-      <a-tag v-if="props.account.isActive" color="green" class="head-tag">IDE 使用中</a-tag>
-      <a-tag v-if="props.account.isActiveCli" color="blue" class="head-tag">CLI 使用中</a-tag>
+      <a-tag v-if="props.account.isActive" color="green" class="head-tag">In use by IDE</a-tag>
+      <a-tag v-if="props.account.isActiveCli" color="blue" class="head-tag">In use by CLI</a-tag>
       <a-tag :color="status.color" class="status-tag">{{ status.text }}</a-tag>
     </div>
 
@@ -376,7 +376,7 @@ function onCardClick(): void {
         点击事件挂在外层 span 而不是 a-tag 上：a-tag 一旦带 onClick 就会自动套上
         Wave（antd 的点击涟漪），在卡片里表现为一个扩散到用量条上的浅色方框。
       -->
-      <a-tooltip title="管理订阅状态">
+      <a-tooltip title="Manage subscription">
         <span class="subscription-tag" @click.stop="trigger('subscription')">
           <a-tag :color="subscription.color" :bordered="false">
             {{ subscriptionText }}
@@ -393,7 +393,7 @@ function onCardClick(): void {
         class="group-tag"
         color="purple"
         :bordered="false"
-        :title="maskAccount('group') ? undefined : `分组：${groupName}`"
+        :title="maskAccount('group') ? undefined : `Group ${groupName}`"
       >
         {{ groupName }}
       </a-tag>
@@ -402,12 +402,12 @@ function onCardClick(): void {
     <!-- 更新时间在列表模式里没地方摆，挂到整块的 title 上，鼠标停一下就能看到 -->
     <div
       class="usage-block"
-      :title="`点击查看积分变化 · ${updatedTitle}`"
+      :title="`View credit history. ${updatedTitle}`"
       @click.stop="trigger('usage')"
     >
       <div class="usage-head">
         <span class="usage-title">
-          <span class="usage-label muted">使用量</span>
+          <span class="usage-label muted">Usage</span>
           <span class="usage-updated muted" :title="updatedTitle">
             {{ usageUpdatedAt }}
           </span>
@@ -437,7 +437,7 @@ function onCardClick(): void {
           class="usage-reset muted"
         >
           <CalendarOutlined />
-          {{ formatDate(props.account.usage.nextResetDate) }} 重置
+          Resets {{ formatDate(props.account.usage.nextResetDate) }}
         </span>
         <span
           v-else
@@ -455,15 +455,15 @@ function onCardClick(): void {
         <span class="dot" :style="{ background: row.color }" />
         <span class="quota-label muted">{{ row.label }}</span>
         <span class="quota-value">{{ row.value }}</span>
-        <span v-if="row.expiry" class="quota-expiry muted">至 {{ row.expiry }}</span>
+        <span v-if="row.expiry" class="quota-expiry muted">Until {{ row.expiry }}</span>
       </div>
       <div class="quota-row">
         <span class="dot" style="background: #fa8c16" />
-        <span class="quota-label muted">订阅</span>
+        <span class="quota-label muted">Subscription</span>
         <span class="quota-value">
-          {{ daysRemaining !== undefined ? `剩 ${daysRemaining} 天` : '周期未知' }}
+          {{ daysRemaining !== undefined ? `${daysRemaining} days left` : 'Renewal date unknown' }}
         </span>
-        <span class="quota-expiry muted">到期 {{ expiryDate }}</span>
+        <span class="quota-expiry muted">Expires {{ expiryDate }}</span>
       </div>
     </div>
 
@@ -490,6 +490,7 @@ function onCardClick(): void {
               size="small"
               class="action-btn"
               :title="item.title"
+              :aria-label="item.title"
               :danger="item.danger"
               :style="item.color ? { color: item.color } : undefined"
               :loading="isLoading(item)"
@@ -516,6 +517,7 @@ function onCardClick(): void {
               type="text"
               size="small"
               class="action-btn"
+              :aria-label="item.title"
               :danger="item.danger"
               :style="item.color ? { color: item.color } : undefined"
               :loading="isLoading(item)"

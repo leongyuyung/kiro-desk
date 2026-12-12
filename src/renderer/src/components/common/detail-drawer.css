@@ -1,0 +1,414 @@
+/* Ant Drawer teleports its content to body. Limit the shared rules to the two detail drawers. */
+.desk-detail-drawer .ant-drawer-content {
+  color: var(--desk-text);
+  background: var(--desk-canvas);
+}
+
+.desk-detail-drawer .ant-drawer-header {
+  padding: 19px 24px;
+  border-bottom: 1px solid var(--desk-line);
+  background: var(--desk-canvas);
+}
+
+.desk-detail-drawer .ant-drawer-header-title,
+.desk-detail-drawer .ant-drawer-title {
+  min-width: 0;
+}
+
+.desk-detail-drawer .ant-drawer-title {
+  color: var(--desk-text);
+  font-family: var(--desk-display-font);
+  font-size: 20px;
+  font-stretch: 108%;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.desk-detail-drawer .ant-drawer-close {
+  color: var(--desk-secondary);
+}
+
+.desk-detail-drawer .ant-drawer-body {
+  container-type: inline-size;
+  --detail-label-width: clamp(108px, 25cqi, 156px);
+  padding: 20px 24px 28px;
+  color: var(--desk-text);
+  background: var(--desk-canvas);
+}
+
+.desk-detail-drawer .detail-section-heading {
+  margin: 22px 0 7px;
+  color: var(--desk-section-ink);
+  font-family: var(--desk-display-font);
+  font-size: 18px;
+  font-stretch: 110%;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.desk-detail-drawer .detail-heading-with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 22px 0 7px;
+}
+
+.desk-detail-drawer .detail-heading-with-action .detail-section-heading,
+.desk-detail-drawer .ant-drawer-body > .detail-section-heading:first-child {
+  margin: 0;
+}
+
+.desk-detail-drawer .detail-fields.ant-descriptions.ant-descriptions-bordered .ant-descriptions-view {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.desk-detail-drawer .detail-fields .ant-descriptions-view > table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.desk-detail-drawer .detail-fields.ant-descriptions.ant-descriptions-bordered .ant-descriptions-row {
+  border: 0;
+}
+
+.desk-detail-drawer .detail-fields.ant-descriptions.ant-descriptions-bordered .ant-descriptions-row + .ant-descriptions-row,
+.desk-detail-drawer .detail-secret-row + .detail-secret-row {
+  border-top: 1px solid var(--desk-line);
+}
+
+.desk-detail-drawer .detail-fields.ant-descriptions.ant-descriptions-bordered .ant-descriptions-item-label,
+.desk-detail-drawer .detail-fields.ant-descriptions.ant-descriptions-bordered .ant-descriptions-item-content {
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.desk-detail-drawer .detail-fields.ant-descriptions.ant-descriptions-bordered .ant-descriptions-item-label,
+.desk-detail-drawer .detail-secret-row dt {
+  box-sizing: border-box;
+  width: var(--detail-label-width);
+  padding-inline-end: 14px;
+  color: var(--desk-secondary);
+  font-weight: 400;
+  white-space: normal;
+}
+
+.desk-detail-drawer .detail-fields .ant-descriptions-item-content {
+  color: var(--desk-text);
+}
+
+.desk-detail-drawer .cell-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.desk-detail-drawer .cell-key {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.desk-detail-drawer .cell-action,
+.desk-detail-drawer .cell-actions {
+  flex: 0 0 auto;
+}
+
+.desk-detail-drawer .ant-btn-link {
+  height: auto;
+  min-height: 24px;
+  padding: 0 3px;
+  color: var(--desk-accent);
+  line-height: 1.5;
+}
+
+.desk-detail-drawer .ant-btn-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.desk-detail-drawer .mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.desk-detail-drawer .muted,
+.desk-detail-drawer .detail-secondary-line {
+  color: var(--desk-muted);
+}
+
+.desk-detail-drawer .detail-secondary-line {
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.desk-detail-drawer .detail-provider,
+.desk-detail-drawer .detail-plan {
+  font-weight: 600;
+}
+
+.desk-detail-drawer .detail-provider {
+  margin-inline-end: 8px;
+}
+
+.desk-detail-drawer .detail-state.ant-tag {
+  margin: 0 10px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: inherit;
+  white-space: normal;
+}
+
+.desk-detail-drawer .detail-state.ant-tag-green {
+  color: color-mix(in srgb, var(--desk-text) 35%, #318c51);
+}
+
+.desk-detail-drawer .detail-state.ant-tag-orange {
+  color: color-mix(in srgb, var(--desk-text) 32%, #b26d23);
+}
+
+.desk-detail-drawer .detail-state.ant-tag-red,
+.desk-detail-drawer .detail-state.ant-tag-volcano {
+  color: color-mix(in srgb, var(--desk-text) 32%, #ca595c);
+}
+
+.desk-detail-drawer .detail-state.ant-tag-blue {
+  color: color-mix(in srgb, var(--desk-text) 32%, #4b7ac6);
+}
+
+.desk-detail-drawer .detail-privacy-note {
+  margin: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--desk-accent);
+  color: var(--desk-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.desk-detail-drawer .detail-error {
+  margin-bottom: 16px;
+}
+
+.desk-detail-drawer .ant-alert-message {
+  overflow-wrap: anywhere;
+}
+
+.desk-detail-drawer .detail-token-expiry {
+  margin-bottom: 5px;
+}
+
+.desk-detail-drawer .detail-credit-summary {
+  min-width: 0;
+  padding-top: 5px;
+  color: var(--desk-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.desk-detail-drawer .detail-credit-topline,
+.desk-detail-drawer .detail-credit-balance,
+.desk-detail-drawer .detail-credit-facts,
+.desk-detail-drawer .detail-credit-facts > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.desk-detail-drawer .detail-credit-topline,
+.desk-detail-drawer .detail-credit-facts {
+  justify-content: space-between;
+  gap: 5px 16px;
+}
+
+.desk-detail-drawer .detail-credit-balance {
+  min-width: 0;
+  margin: 0;
+  gap: 4px 8px;
+}
+
+.desk-detail-drawer .detail-credit-value {
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+
+.desk-detail-drawer .detail-credit-unit,
+.desk-detail-drawer .detail-credit-percent,
+.desk-detail-drawer .detail-credit-facts dt {
+  color: var(--desk-secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.desk-detail-drawer .detail-credit-percent {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.desk-detail-drawer .detail-credit-track {
+  height: 4px;
+  margin-top: 12px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--desk-line);
+}
+
+.desk-detail-drawer .detail-credit-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--desk-accent);
+}
+
+.desk-detail-drawer .detail-credit-facts {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.desk-detail-drawer .detail-credit-facts > div { gap: 3px 7px; }
+.desk-detail-drawer .detail-credit-facts dd { margin: 0; font-weight: 550; overflow-wrap: anywhere; }
+
+.desk-detail-drawer .detail-credit-breakdown {
+  width: 100%;
+  margin-top: 17px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.desk-detail-drawer .detail-credit-breakdown th,
+.desk-detail-drawer .detail-credit-breakdown td {
+  padding: 7px 0 7px 10px;
+  border-top: 1px solid var(--desk-line);
+  text-align: end;
+  vertical-align: baseline;
+  overflow-wrap: anywhere;
+}
+
+.desk-detail-drawer .detail-credit-breakdown th:first-child {
+  width: 55%;
+  padding-inline: 0 12px;
+  font-weight: 450;
+  text-align: start;
+}
+
+.desk-detail-drawer .detail-credit-breakdown thead th {
+  color: var(--desk-secondary);
+  font-size: 12px;
+  font-weight: 450;
+}
+
+.desk-detail-drawer .detail-credit-breakdown .detail-secondary-line {
+  display: block;
+  font-weight: 400;
+}
+
+.desk-detail-drawer .detail-credit-overage {
+  margin-top: 10px;
+  border-top: 1px solid var(--desk-line);
+}
+
+.desk-detail-drawer .detail-secret-list {
+  margin: 0;
+}
+
+.desk-detail-drawer .detail-secret-row {
+  display: grid;
+  grid-template-columns: var(--detail-label-width) minmax(0, 1fr);
+  align-items: baseline;
+  padding: 8px 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.desk-detail-drawer .detail-secret-row dt {
+  width: auto;
+  overflow-wrap: anywhere;
+}
+
+.desk-detail-drawer .detail-secret-row dd {
+  margin: 0;
+}
+
+.desk-detail-drawer .detail-secret-row .cell-key {
+  max-height: 96px;
+  overflow: auto;
+}
+
+.desk-detail-drawer .ant-drawer-footer {
+  padding: 12px 24px;
+  border-top: 1px solid var(--desk-line);
+  background: var(--desk-canvas);
+}
+
+.desk-detail-drawer .detail-drawer-footer,
+.desk-detail-drawer .detail-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.desk-detail-drawer .detail-drawer-footer {
+  justify-content: space-between;
+}
+
+.desk-detail-drawer .detail-footer-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.desk-detail-drawer .detail-drawer-footer .ant-btn {
+  min-height: 32px;
+}
+
+.desk-detail-drawer .detail-footer-actions .ant-btn-default {
+  padding-inline: 7px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.desk-detail-drawer .detail-footer-actions .ant-btn-default:not(:disabled) {
+  color: var(--desk-secondary);
+}
+
+.desk-detail-drawer .detail-footer-actions .ant-btn-default:not(:disabled):hover {
+  background: var(--desk-hover);
+  color: var(--desk-accent);
+}
+
+.desk-detail-drawer .detail-in-use.ant-btn:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--desk-text) 35%, #318c51);
+  padding-inline-start: 0;
+}
+
+.desk-detail-drawer .ant-btn:focus-visible,
+.desk-detail-drawer .ant-drawer-close:focus-visible {
+  outline: 2px solid var(--desk-accent);
+  outline-offset: 2px;
+}

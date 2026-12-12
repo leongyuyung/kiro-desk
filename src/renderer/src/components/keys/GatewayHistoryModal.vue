@@ -10,59 +10,60 @@ import { message } from 'ant-design-vue'
 import { ReloadOutlined } from '@ant-design/icons-vue'
 import { CHART_HEIGHT, timeTicks, useChartFrame, valueTicks } from '@/composables/useChartFrame'
 import { useKeysStore } from '@/stores/keys'
-import { useSettingsStore } from '@/stores/settings'
+import type { GatewayHistoryMetric } from '@/utils/keyEntry'
 import { usePrivacy } from '@/composables/usePrivacy'
 import { confirmDanger } from '@/utils/ui'
 import { smoothLinePath } from '@/utils/chart'
-import { displayNote } from '@/utils/display'
+import { displayKey, displayNote } from '@/utils/display'
 import { formatDateTime } from '@/utils/format'
 import type { GatewayCallPoint, KeyEntry } from '@shared/types'
 
 const props = defineProps<{
   keyEntry: KeyEntry | null
-  /** 打开时聚焦哪个指标：请求量或积分 */
-  metric: 'requests' | 'credits'
+  metric: GatewayHistoryMetric
 }>()
 const emit = defineEmits<{ close: [] }>()
 const keysStore = useKeysStore()
-const settingsStore = useSettingsStore()
 const { maskKey } = usePrivacy()
 
 const points = ref<GatewayCallPoint[]>([])
 const loading = ref(false)
 /** 当前展示哪条曲线，打开时取 props.metric，之后可在弹窗内切换 */
-const view = ref<'requests' | 'successRate' | 'credits'>('requests')
+const view = ref<GatewayHistoryMetric>(props.metric)
 
 const title = computed(() => {
-  if (!props.keyEntry) return '网关调用历史'
+  if (!props.keyEntry) return 'Gateway history'
   // 备注同样受隐私打码约束，否则这里会把卡片上遮住的备注原样显示出来
   const label =
-    displayNote(props.keyEntry.note, maskKey('note')) || maskedKey.value
-  return `网关调用历史 · ${label}`
-})
-const maskedKey = computed(() => {
-  const key = props.keyEntry?.key || ''
-  if (!key) return ''
-  return maskKey('apiKey') ? `${key.slice(0, 8)}…${key.slice(-4)}` : key
+    displayNote(props.keyEntry.note, maskKey('note')) || displayKey(props.keyEntry.key, maskKey('apiKey'))
+  return `Gateway history for ${label}`
 })
 
+const loadError = ref(false)
+const clearing = ref(false)
 async function load(): Promise<void> {
-  const entry = props.keyEntry
-  if (!entry) return
+  const id = props.keyEntry?.id
+  if (!id || clearing.value) return
   loading.value = true
+  loadError.value = false
   try {
-    const res = await window.api.getKeyGatewayHistory(entry.id)
-    points.value = res.success && res.data ? res.data : []
+    const res = await window.api.getKeyGatewayHistory(id)
+    if (props.keyEntry?.id !== id) return
+    if (!res.success || !res.data) throw new Error()
+    // Older histories can contain successes recorded after the request minute.
+    points.value = res.data.map(p => ({ ...p, requests: Math.max(p.requests, p.succeeded) }))
+  } catch {
+    if (props.keyEntry?.id === id) loadError.value = true
   } finally {
-    loading.value = false
+    if (props.keyEntry?.id === id) loading.value = false
   }
 }
 
 watch(
   () => props.keyEntry?.id,
-  (id) => {
-    if (!id) return
-    view.value = props.metric === 'credits' ? 'credits' : 'requests'
+  () => {
+    points.value = []
+    view.value = props.metric
     void load()
   },
   { immediate: true }
@@ -76,9 +77,8 @@ const summary = computed(() => {
   let succeeded = 0
   let credits = 0
   for (const p of list) {
-    // 与表格同样的钳制，避免旧数据把汇总也算成负失败数
-    requests += Math.max(p.requests, p.succeeded)
-    succeeded += Math.min(p.succeeded, Math.max(p.requests, p.succeeded))
+    requests += p.requests
+    succeeded += p.succeeded
     credits += p.credits
   }
   return {
@@ -99,7 +99,7 @@ const avgRpm = computed(() =>
 // ============ 曲线 ============
 
 // y 轴标签仍在绘图区外，但比通用用量图更紧凑，给曲线留出更多横向空间。
-const PAD = { top: 14, right: 16, bottom: 26, left: 44 }
+const PAD = { top: 14, right: 16, bottom: 26, left: 58 }
 
 // 容器宽度（量的是模板里 ref="chartBox" 的元素）、悬停命中与浮层定位见 useChartFrame
 const { chartWidth, hoverIndex, hoverPoint, onMove, tooltipStyle } = useChartFrame(
@@ -109,33 +109,36 @@ const { chartWidth, hoverIndex, hoverPoint, onMove, tooltipStyle } = useChartFra
 /** 当前视图下每个点的取值与格式化方式 */
 const viewMeta = computed(() => {
   if (view.value === 'credits') {
-    return {
-      value: (p: GatewayCallPoint) => p.credits,
-      format: (v: number) => v.toFixed(2),
-      color: '#722ed1',
-      label: '积分消耗'
-    }
+    return { value: (p: GatewayCallPoint) => p.credits, format: (v: number) => v.toFixed(2), label: 'Credits used' }
   }
   if (view.value === 'successRate') {
     return {
-      // 该分钟没有请求时按 100% 处理，避免曲线掉到 0 造成误读；
-      // 同时钳制到 100 以内，旧数据里可能有成功数超过请求数的脏点
-      value: (p: GatewayCallPoint) => {
-        const total = Math.max(p.requests, p.succeeded)
-        return total ? Math.min(100, (p.succeeded / total) * 100) : 100
-      },
-      format: (v: number) => `${v.toFixed(2)}%`,
-      color: '#52c41a',
-      label: '成功率'
+      value: (p: GatewayCallPoint) => (p.succeeded / p.requests) * 100,
+      format: (v: number) => v.toFixed(2) + '%',
+      label: 'Success rate'
     }
   }
   return {
     value: (p: GatewayCallPoint) => p.requests,
     format: (v: number) => String(Math.round(v)),
-    color: '#1677ff',
-    label: '请求数'
+    label: 'Requests'
   }
 })
+
+function browseChart(event: KeyboardEvent): void {
+  const last = plot.value.points.length - 1
+  const current = hoverIndex.value ?? last
+  switch (event.key) {
+    case 'ArrowLeft': hoverIndex.value = Math.max(0, current - 1); break
+    case 'ArrowRight': hoverIndex.value = Math.min(last, current + 1); break
+    case 'Home': hoverIndex.value = 0; break
+    case 'End': hoverIndex.value = last; break
+    default: return
+  }
+  event.preventDefault()
+}
+
+watch([view, points], () => { hoverIndex.value = null })
 
 interface Plotted {
   x: number
@@ -144,7 +147,7 @@ interface Plotted {
 }
 
 const plot = computed(() => {
-  const list = points.value
+  const list = view.value === 'successRate' ? points.value.filter(p => p.requests > 0) : points.value
   const innerW = Math.max(80, chartWidth.value - PAD.left - PAD.right)
   const innerH = CHART_HEIGHT - PAD.top - PAD.bottom
   const empty = { points: [] as Plotted[], line: '', area: '', yTicks: [], xTicks: [], innerW, innerH }
@@ -154,7 +157,8 @@ const plot = computed(() => {
   const values = list.map(meta.value)
   const maxValue = Math.max(...values, 0)
   // 成功率固定 0-100，其余按数据上界留 15% 余量
-  const top = view.value === 'successRate' ? 100 : maxValue > 0 ? maxValue * 1.15 : 1
+  const ceiling = maxValue > 0 ? maxValue * 1.15 : 1
+  const top = view.value === 'successRate' ? 100 : view.value === 'requests' ? Math.ceil(ceiling / 4) * 4 : ceiling
   const times = list.map((p) => p.at)
   const minTime = Math.min(...times)
   const maxTime = Math.max(...times)
@@ -171,7 +175,7 @@ const plot = computed(() => {
   const baseY = PAD.top + innerH
   const area = `${line} L${plotted.at(-1)!.x.toFixed(2)},${baseY} L${plotted[0].x.toFixed(2)},${baseY} Z`
 
-  const yTicks = valueTicks(top, PAD, innerH, meta.format)
+  const yTicks = valueTicks(top, PAD, innerH, view.value === 'successRate' ? v => v + '%' : meta.format)
   const xTicks = timeTicks(minTime, span, list.length, PAD, innerW)
 
   return { points: plotted, line, area, yTicks, xTicks, innerW, innerH }
@@ -179,49 +183,42 @@ const plot = computed(() => {
 
 // ============ 明细表 ============
 
-/**
- * 1.0.11 之前落盘的数据里，请求按发起时间归桶、结果按响应时间归桶，跨分钟的请求
- * 会让某些桶出现「成功 > 请求」，直接算会得到 -1 的失败数与 150% 的成功率。
- * 所以展示层做钳制：请求数至少取成功数，失败不小于 0，成功率不超过 100%。
- */
 const rows = computed(() =>
-  points.value
-    .map((p, index) => {
-      const requests = Math.max(p.requests, p.succeeded)
-      const succeeded = Math.min(p.succeeded, requests)
-      return {
-        key: `${p.at}-${index}`,
-        at: p.at,
-        credits: p.credits,
-        requests,
-        succeeded,
-        failed: requests - succeeded,
-        rate: requests ? (succeeded / requests) * 100 : null
-      }
-    })
-    .reverse()
+  points.value.map(p => ({
+    ...p,
+    key: p.at,
+    failed: p.requests - p.succeeded,
+    rate: p.requests ? (p.succeeded / p.requests) * 100 : null
+  })).reverse()
 )
 
 const columns = [
-  { title: '时间（按分钟）', key: 'at', dataIndex: 'at', width: 170 },
-  { title: '请求', key: 'requests', dataIndex: 'requests', width: 80, align: 'right' as const },
-  { title: '成功', key: 'succeeded', dataIndex: 'succeeded', width: 80, align: 'right' as const },
-  { title: '失败', key: 'failed', dataIndex: 'failed', width: 80, align: 'right' as const },
-  { title: '成功率', key: 'rate', dataIndex: 'rate', width: 100, align: 'right' as const },
-  { title: '积分', key: 'credits', dataIndex: 'credits', width: 100, align: 'right' as const }
+  { title: 'Time (by minute)', key: 'at', dataIndex: 'at', width: 170 },
+  { title: 'Requests', key: 'requests', dataIndex: 'requests', width: 80, align: 'right' as const },
+  { title: 'Succeeded', key: 'succeeded', dataIndex: 'succeeded', width: 80, align: 'right' as const },
+  { title: 'Failed', key: 'failed', dataIndex: 'failed', width: 80, align: 'right' as const },
+  { title: 'Success rate', key: 'rate', dataIndex: 'rate', width: 100, align: 'right' as const },
+  { title: 'Credits', key: 'credits', dataIndex: 'credits', width: 100, align: 'right' as const }
 ]
 
 function reset(): void {
   const entry = props.keyEntry
-  if (!entry) return
+  if (!entry?.id || loading.value || clearing.value) return
   confirmDanger({
-    title: '清空该 Key 的网关统计',
-    content: '会同时清掉累计的请求数、成功率与积分消耗，以及全部历史曲线。此操作不可撤销。',
-    okText: '清空',
+    title: 'Clear gateway statistics for this key',
+    content: 'This permanently removes all local gateway totals and minute history for this key. Your account balance will stay the same.',
+    okText: 'Clear',
     onOk: async () => {
-      await keysStore.resetStats(entry.id)
-      points.value = []
-      message.success('已清空该 Key 的网关统计')
+      clearing.value = true
+      try {
+        await keysStore.resetStats(entry.id)
+        if (entry.id === props.keyEntry?.id) points.value = []
+        message.success('Gateway statistics cleared')
+      } catch {
+        message.error('Could not clear gateway statistics. Refresh and try again.')
+      } finally {
+        clearing.value = false
+      }
     }
   })
 }
@@ -230,14 +227,12 @@ function reset(): void {
 <template>
   <a-modal
     :open="!!keyEntry"
-    :title="title"
     :width="920"
     centered
     :footer="null"
     class="gw-history-modal"
     :body-style="{
-      height: 'clamp(520px, calc(100dvh - 104px), 760px)',
-      minHeight: '520px',
+      height: points.length || loading ? 'clamp(500px, calc(100dvh - 110px), 760px)' : '280px',
       display: 'flex',
       flexDirection: 'column',
       gap: '12px',
@@ -247,52 +242,61 @@ function reset(): void {
     }"
     @cancel="emit('close')"
   >
+    <template #title><div class="history-title">{{ title }}</div></template>
     <div class="gw-body">
-      <div class="summary">
+      <div v-if="points.length" class="summary">
         <div class="sum-cell">
-          <span class="muted">对话请求</span>
+          <span class="muted">Chat requests</span>
           <strong>{{ summary.requests }}</strong>
         </div>
         <div class="sum-cell">
-          <span class="muted">成功 / 失败</span>
+          <span class="muted">Succeeded / Failed</span>
           <strong>
-            <span style="color: #52c41a">{{ summary.succeeded }}</span>
+            <span class="highlight">{{ summary.succeeded }}</span>
             /
             <span :style="{ color: summary.failed ? '#ff4d4f' : 'inherit' }">{{ summary.failed }}</span>
           </strong>
         </div>
         <div class="sum-cell">
-          <span class="muted">成功率</span>
+          <span class="muted">Success rate</span>
           <strong>{{ summary.requests ? summary.rate.toFixed(2) + '%' : '-' }}</strong>
         </div>
         <div class="sum-cell">
-          <span class="muted">累计积分</span>
+          <span class="muted">Credits used</span>
           <strong>{{ summary.credits.toFixed(2) }}</strong>
         </div>
         <div class="sum-cell">
-          <span class="muted">活跃分钟内均值</span>
-          <strong>{{ avgRpm ? avgRpm.toFixed(1) : '-' }}<small> 次/分</small></strong>
+          <span class="muted">Avg. RPM</span>
+          <strong>{{ avgRpm ? avgRpm.toFixed(1) : '-' }}<small> · active minutes</small></strong>
         </div>
       </div>
 
       <div class="toolbar">
-        <a-radio-group v-model:value="view" size="small" button-style="solid">
-          <a-radio-button value="requests">请求数</a-radio-button>
-          <a-radio-button value="successRate">成功率</a-radio-button>
-          <a-radio-button value="credits">积分消耗</a-radio-button>
+        <a-radio-group v-model:value="view" name="gateway-history-view" aria-label="History metric" size="small" button-style="solid">
+          <a-radio-button value="requests">Requests</a-radio-button>
+          <a-radio-button value="successRate">Success rate</a-radio-button>
+          <a-radio-button value="credits">Credits used</a-radio-button>
         </a-radio-group>
         <span class="spacer" />
-        <a-button size="small" :loading="loading" @click="load">
+        <span v-if="loadError" role="alert" class="load-error">Could not load history</span>
+        <a-button size="small" :disabled="clearing" :loading="loading" @click="load">
           <template #icon><ReloadOutlined /></template>
-          刷新
+          Refresh
         </a-button>
-        <a-button size="small" danger :disabled="!points.length" @click="reset">清空</a-button>
+        <a-button size="small" danger :disabled="!points.length || loading || clearing || loadError" @click="reset">Clear</a-button>
       </div>
 
       <div ref="chartBox" class="chart-box">
         <svg
           v-if="plot.points.length"
+          :key="view"
           class="chart"
+          tabindex="0"
+          role="img"
+          :aria-label="viewMeta.label + ' by minute. Use left and right arrows to inspect values.'"
+          @focus="hoverIndex = plot.points.length - 1"
+          @blur="hoverIndex = null"
+          @keydown="browseChart"
           :viewBox="`0 0 ${chartWidth} ${CHART_HEIGHT}`"
           :height="CHART_HEIGHT"
           preserveAspectRatio="none"
@@ -301,8 +305,8 @@ function reset(): void {
         >
           <defs>
             <linearGradient id="gw-area" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" :stop-color="viewMeta.color" stop-opacity="0.26" />
-              <stop offset="100%" :stop-color="viewMeta.color" stop-opacity="0.02" />
+              <stop offset="0%" stop-color="var(--desk-accent)" stop-opacity="0.26" />
+              <stop offset="100%" stop-color="var(--desk-accent)" stop-opacity="0.02" />
             </linearGradient>
           </defs>
 
@@ -336,9 +340,14 @@ function reset(): void {
           <path
             :d="plot.line"
             fill="none"
-            :stroke="viewMeta.color"
+            stroke="var(--desk-accent)"
             stroke-width="1.8"
             stroke-linejoin="round"
+          />
+          <circle
+            v-if="plot.points.length === 1"
+            class="single-minute"
+            :cx="plot.points[0].x" :cy="plot.points[0].y" r="3.5" fill="var(--desk-accent)"
           />
           <template v-if="hoverPoint">
             <line
@@ -348,22 +357,31 @@ function reset(): void {
               :y2="PAD.top + plot.innerH"
               class="kal-chart-cursor"
             />
-            <circle :cx="hoverPoint.x" :cy="hoverPoint.y" r="3.5" :fill="viewMeta.color" />
+            <circle :cx="hoverPoint.x" :cy="hoverPoint.y" r="3.5" fill="var(--desk-accent)" />
           </template>
         </svg>
 
-        <div v-else class="chart-empty muted">
-          {{ loading ? '正在读取…' : '该 Key 还没有经网关产生过调用' }}
+        <div v-else class="chart-empty muted" role="status">
+          <template v-if="loading">Loading…</template>
+          <template v-else-if="loadError">Refresh to try again.</template>
+          <template v-else-if="points.length">No chat requests with a recorded outcome.</template>
+          <template v-else>
+            <strong>No gateway history yet</strong>
+            <span>Chat requests routed through the local gateway appear here by minute.</span>
+          </template>
         </div>
 
-        <div v-if="hoverPoint" class="chart-tip" :style="tooltipStyle">
+        <div v-if="hoverPoint" class="chart-tip" role="status" :style="tooltipStyle">
           <div class="tip-time">{{ formatDateTime(hoverPoint.point.at) }}</div>
-          <div>请求 {{ hoverPoint.point.requests }} · 成功 {{ hoverPoint.point.succeeded }}</div>
-          <div>积分 {{ hoverPoint.point.credits.toFixed(2) }}</div>
+          <div>Requests {{ hoverPoint.point.requests }}, succeeded {{ hoverPoint.point.succeeded }}</div>
+          <div v-if="hoverPoint.point.requests">
+            Success rate {{ (hoverPoint.point.succeeded / hoverPoint.point.requests * 100).toFixed(2) }}%
+          </div>
+          <div>Credits {{ hoverPoint.point.credits.toFixed(2) }}</div>
         </div>
       </div>
 
-      <div class="table-wrap">
+      <div v-if="rows.length" class="table-wrap">
         <a-table
           :columns="columns"
           :data-source="rows"
@@ -375,7 +393,7 @@ function reset(): void {
             <template v-if="column.key === 'at'">{{ formatDateTime(record.at) }}</template>
             <template v-else-if="column.key === 'rate'">
               <span v-if="record.rate === null" class="muted">-</span>
-              <span v-else :style="{ color: record.rate >= 95 ? '#52c41a' : record.rate >= 80 ? '#faad14' : '#ff4d4f' }">
+              <span v-else>
                 {{ record.rate.toFixed(2) }}%
               </span>
             </template>
@@ -397,14 +415,21 @@ function reset(): void {
  * 关键是 min-height: 0——没有它，flex 子项会被内容撑开导致整体溢出弹窗。
  */
 .gw-body { display: flex; flex-direction: column; gap: 12px; flex: 1 1 0; min-height: 0; }
-.summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: 0 0 auto; }
+.history-title { margin-right: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--desk-line);
+}
+.highlight { color: var(--desk-accent); }
+.load-error { color: var(--desk-secondary); font-size: 12px; }
+.sum-cell + .sum-cell { border-left: 1px solid var(--desk-line); padding-left: 16px; }
 .sum-cell {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--kal-block-bg);
+  padding: 2px 0;
   font-size: 12px;
 }
 .sum-cell strong { font-size: 16px; font-variant-numeric: tabular-nums; }
@@ -413,10 +438,20 @@ function reset(): void {
 .spacer { flex: 1 1 auto; }
 .chart-box { position: relative; flex: 0 0 auto; }
 .chart { display: block; width: 100%; }
+.chart:focus-visible { outline: 2px solid var(--desk-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  /* The SVG key changes with the metric. Keep grid, axes and cursor stable. */
+  .chart > path, .chart > .single-minute {
+    animation: chart-in var(--desk-motion-pane) var(--desk-motion-ease);
+  }
+}
+@keyframes chart-in { from { opacity: .35; } }
+
 .grid { stroke: var(--kal-border); stroke-width: 1; }
 .axis { fill: var(--kal-muted); font-size: 10px; }
 /* 悬停竖线 .kal-chart-cursor 与积分变化弹窗共用，在 assets/styles.css */
-.chart-empty { display: flex; align-items: center; justify-content: center; height: 220px; }
+.chart-empty { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; height: 220px; }
+.chart-empty strong { color: var(--desk-text); font-size: 16px; }
 .chart-tip {
   position: absolute;
   z-index: 2;

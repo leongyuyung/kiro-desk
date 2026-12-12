@@ -37,26 +37,26 @@ const selected = computed(() => allKeys.value.filter((entry) => selectedSet.valu
 const targets = computed(() => (selected.value.length ? selected.value : allKeys.value))
 
 const scopeText = computed(
-  () => `${selected.value.length ? '已选' : '全部'} ${targets.value.length} 个`
+  () => `${selected.value.length ? 'Selected' : 'All'} ${targets.value.length} keys`
 )
 
 /** 按钮上的数量：多个时显示「（x个）」，单个导出不显示 */
-const countSuffix = computed(() => (targets.value.length > 1 ? `（${targets.value.length}个）` : ''))
+const countSuffix = computed(() => (targets.value.length > 1 ? ` (${targets.value.length})` : ''))
 
 const formats = computed<
   { value: ApiKeyExportFormat; label: string; icon: Component; desc: string }[]
 >(() => [
   {
     value: 'keyRegion',
-    label: 'APIKey-地区',
+    label: 'API key and region',
     icon: GlobalOutlined,
-    desc: '每行 apikey----地区，可回导并还原区域'
+    desc: 'Use API key----region on each line. Reimporting restores the region.'
   },
   {
     value: 'key',
     label: 'APIKey',
     icon: KeyOutlined,
-    desc: '每行一个完整 Key，便于直接粘贴使用'
+    desc: 'One full API key per line.'
   }
 ])
 
@@ -76,17 +76,17 @@ function close(): void {
 }
 
 function copy(): void {
-  if (!targets.value.length) return void message.warning('没有可导出的 API Key')
-  copyText(content(), `已复制 ${targets.value.length} 个 API Key 到剪贴板`)
+  if (!targets.value.length) return void message.warning('No API keys to export')
+  copyText(content(), `Copied API keys (${targets.value.length})`)
   close()
 }
 
 async function saveFile(): Promise<void> {
-  if (!targets.value.length) return void message.warning('没有可导出的 API Key')
+  if (!targets.value.length) return void message.warning('No API keys to export')
   const res = await window.api.exportToFile(content(), apiKeyExportFilename())
-  if (!res.success) return void message.error(res.error || '导出失败')
+  if (!res.success) return void message.error(res.error || 'Export failed')
   if (!res.data?.saved) return
-  message.success(`已导出 ${targets.value.length} 个 API Key`)
+  message.success(`Exported API keys (${targets.value.length})`)
   close()
 }
 </script>
@@ -96,7 +96,7 @@ async function saveFile(): Promise<void> {
     <template #title>
       <span class="kal-export-title">
         <UploadOutlined />
-        导出 API Key
+        Export API keys
         <a-tag style="margin: 0">{{ scopeText }}</a-tag>
       </span>
     </template>
@@ -118,18 +118,18 @@ async function saveFile(): Promise<void> {
     </div>
 
     <div class="kal-export-credential muted" style="font-size: 12px">
-      两种格式都包含可直接使用的完整 API Key，导出后请妥善保管，不要上传到公开位置。
+      Both formats include full, usable API keys. Keep exports private.
     </div>
 
     <a-space style="width: 100%; justify-content: flex-end; margin-top: 16px">
-      <a-button @click="close">取消</a-button>
+      <a-button @click="close">Cancel</a-button>
       <a-button @click="copy">
         <template #icon><CopyOutlined /></template>
-        复制到剪贴板{{ countSuffix }}
+        Copy to clipboard{{ countSuffix }}
       </a-button>
       <a-button type="primary" @click="saveFile">
         <template #icon><UploadOutlined /></template>
-        导出{{ countSuffix }}
+        Export{{ countSuffix }}
       </a-button>
     </a-space>
   </a-modal>

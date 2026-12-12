@@ -1,14 +1,7 @@
 <script setup lang="ts">
+import DeskToolGroup from '@/components/tools/DeskToolGroup.vue'
 import { computed, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import {
-  CopyOutlined,
-  FolderOpenOutlined,
-  IdcardOutlined,
-  ReloadOutlined,
-  RollbackOutlined,
-  SyncOutlined
-} from '@ant-design/icons-vue'
 import { copyText, confirmDanger } from '@/utils/ui'
 import { formatDateTime } from '@/utils/format'
 import type { MachineIdActionResult, MachineIdField, MachineIdStatus } from '@shared/types'
@@ -22,10 +15,10 @@ const backup = computed(() => status.value?.backup ?? null)
 
 /** 顶部状态标签：没备份 / 与原始一致 / 已被改动 */
 const stateTag = computed(() => {
-  if (!status.value) return { color: 'default', text: '读取中' }
-  if (!backup.value) return { color: 'default', text: '未备份' }
-  if (status.value.matchesBackup) return { color: 'success', text: '原始机器码' }
-  return { color: 'processing', text: '已重置' }
+  if (!status.value) return { color: 'default', text: 'Loading' }
+  if (!backup.value) return { color: 'default', text: 'Not backed up' }
+  if (status.value.matchesBackup) return { color: 'success', text: 'Original machine ID' }
+  return { color: 'processing', text: 'Reset' }
 })
 
 const rows = computed(() =>
@@ -47,7 +40,7 @@ async function refresh(): Promise<void> {
   loading.value = true
   try {
     const res = await window.api.getMachineIdStatus()
-    if (!res.success || !res.data) return void message.error(res.error || '读取机器码失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not read machine ID')
     status.value = res.data
   } finally {
     loading.value = false
@@ -66,9 +59,9 @@ async function reread(): Promise<void> {
     const res = await window.api.getMachineIdStatus()
     const wait = 1000 - (Date.now() - started)
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
-    if (!res.success || !res.data) return void message.error(res.error || '读取机器码失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not read machine ID')
     status.value = res.data
-    message.success('已重新读取机器码')
+    message.success('Machine ID reloaded')
   } finally {
     loading.value = false
   }
@@ -76,7 +69,7 @@ async function reread(): Promise<void> {
 
 async function reveal(field: MachineIdField): Promise<void> {
   const res = await window.api.revealMachineIdLocation(field)
-  if (!res.success) message.error(res.error || '打开目录失败')
+  if (!res.success) message.error(res.error || 'Could not open folder')
 }
 
 /** 重置 / 恢复共用的结果提示：说明 IDE 被关闭、重启的情况，并逐条列出失败项 */
@@ -84,11 +77,11 @@ function reportAction(result: MachineIdActionResult, done: string): void {
   status.value = result.status
   const ide = result.ideClosed
     ? result.ideRestarted
-      ? '，Kiro IDE 已重启'
-      : '，Kiro IDE 已关闭，请手动打开'
-    : '，下次启动 Kiro IDE 时生效'
+      ? '; Kiro IDE restarted'
+      : '; Kiro IDE closed; reopen it manually'
+    : '; effective next time Kiro IDE starts'
   if (result.warnings.length) {
-    message.warning(`${done}${ide}；部分位置未写入：${result.warnings.join('；')}`, 6)
+    message.warning(`${done}${ide}; some locations were not updated: ${result.warnings.join('; ')}`, 6)
   } else {
     message.success(`${done}${ide}`)
   }
@@ -96,20 +89,20 @@ function reportAction(result: MachineIdActionResult, done: string): void {
 
 function onReset(): void {
   confirmDanger({
-    title: '重置 Kiro 机器码？',
+    title: 'Reset Kiro machine ID?',
     content:
       (backup.value
-        ? '将生成一整套新的设备标识，原始备份保持不变，可随时恢复。'
-        : '将生成一整套新的设备标识。首次重置前会自动备份当前机器码，之后可随时恢复。') +
-      'Kiro IDE 正在运行时会先关闭它，写入后再重新打开。',
-    okText: '重置',
+        ? 'Generate new device identifiers. The original backup remains available for restore.'
+        : 'Generate new device identifiers. The current ID is backed up before the first reset.') +
+      ' If Kiro IDE is running, it will close before writing and reopen afterwards.',
+    okText: 'Reset',
     okButtonProps: { type: 'primary', danger: true },
     onOk: async () => {
       busy.value = 'reset'
       try {
         const res = await window.api.resetMachineId()
-        if (!res.success || !res.data) return void message.error(res.error || '重置失败')
-        reportAction(res.data, '机器码已重置')
+        if (!res.success || !res.data) return void message.error(res.error || 'Reset failed')
+        reportAction(res.data, 'Machine ID reset')
       } finally {
         busy.value = ''
       }
@@ -120,16 +113,16 @@ function onReset(): void {
 function onRestore(): void {
   if (!backup.value) return
   confirmDanger({
-    title: '恢复原始机器码？',
-    content: `将写回 ${formatDateTime(backup.value.savedAt)} 备份的机器码。Kiro IDE 正在运行时会先关闭它，写入后再重新打开。`,
-    okText: '恢复',
+    title: 'Restore original machine ID?',
+    content: `Restore the machine ID backed up at ${formatDateTime(backup.value.savedAt)}. If Kiro IDE is running, it will close before writing and reopen afterwards.`,
+    okText: 'Restore',
     okButtonProps: { type: 'primary' },
     onOk: async () => {
       busy.value = 'restore'
       try {
         const res = await window.api.restoreMachineId()
-        if (!res.success || !res.data) return void message.error(res.error || '恢复失败')
-        reportAction(res.data, '已恢复原始机器码')
+        if (!res.success || !res.data) return void message.error(res.error || 'Restore failed')
+        reportAction(res.data, 'Original machine ID restored')
       } finally {
         busy.value = ''
       }
@@ -141,17 +134,13 @@ onMounted(() => void refresh())
 </script>
 
 <template>
-  <a-card class="tool-card" :bordered="false">
-    <div class="tool-title">
-      <IdcardOutlined />
-      <strong>机器码重置与恢复</strong>
-      <a-tag :color="stateTag.color">{{ stateTag.text }}</a-tag>
-      <span class="spacer" />
-      <!-- 操作按钮与标题同一行、靠右：卡片下方只留参数，整体更紧凑 -->
-      <a-space :size="8" wrap>
+  <DeskToolGroup title="Machine ID">
+    <template #status>{{ stateTag.text }}</template>
+    <template #description>Reset Kiro’s device identifiers or restore them from the original backup.</template>
+    <template #actions>      <a-space :size="8" wrap>
         <a-button size="small" :loading="loading" :disabled="!!busy" @click="reread">
-          <template #icon><ReloadOutlined /></template>
-          重新读取
+
+          Reload
         </a-button>
         <a-button
           size="small"
@@ -159,8 +148,7 @@ onMounted(() => void refresh())
           :disabled="!!busy || !backup || status?.matchesBackup"
           @click="onRestore"
         >
-          <template #icon><RollbackOutlined /></template>
-          恢复原始
+          Restore original
         </a-button>
         <a-button
           size="small"
@@ -170,99 +158,40 @@ onMounted(() => void refresh())
           :disabled="!!busy || status?.kiroMissing"
           @click="onReset"
         >
-          <template #icon><SyncOutlined /></template>
-          重置机器码
+          Reset machine ID
         </a-button>
-      </a-space>
+      </a-space></template>
+    <p class="setting-note">The shared DeveloperTools device ID also changes for VS Code and other tools. Resetting closes a running Kiro IDE before writing to its files and registry entries.</p>
+    <div class="setting-line">
+      <span class="setting-name">Original backup</span>
+      <span>{{ backup ? formatDateTime(backup.savedAt) : 'Created automatically before the first reset' }}</span>
     </div>
-    <div class="kal-tool-desc">
-      为 Kiro IDE 生成一整套新的设备标识，或写回备份的原始机器码。
-      <span class="muted backup-note">
-        {{ backup ? `原始备份：${formatDateTime(backup.savedAt)}` : '暂无备份，首次重置前会自动备份' }}
-      </span>
-    </div>
-    <div class="kal-tool-hint">
-      Kiro 的设备标识分散在 <span class="mono">storage.json</span>、<span class="mono">machineid</span> 文件、
-      <span class="mono">state.vscdb</span> 与 Microsoft DeveloperTools 的共享 <span class="mono">deviceid</span>
-      四处，只改一处 IDE 启动时会从别处读回来，所以这里一起改。共享 deviceid 同时被 VS Code 等工具使用，
-      重置后它们的设备标识也会跟着变。IDE 退出时会把内存里的值写回磁盘，因此写入前会先关闭正在运行的 Kiro IDE。
-    </div>
-
-    <a-alert
+        <a-alert
       v-if="status?.kiroMissing"
       class="tool-alert"
       type="warning"
       show-icon
-      message="没有找到 Kiro 数据目录，请先安装并启动一次 Kiro IDE"
+      message="Kiro data folder not found. Install and launch Kiro IDE first."
     />
-
-    <!-- 每项一个圆角块，按内容宽度自动换行排布 -->
-    <div class="id-list">
-      <div v-for="row in rows" :key="row.field" class="id-chip" :class="{ changed: row.changed }">
-        <span class="id-label mono">{{ row.label }}</span>
-        <span v-if="row.value" class="mono value-text">{{ row.value }}</span>
-        <span v-else class="muted value-text">{{ row.value === '' ? '（空）' : '（不存在）' }}</span>
-        <a-tooltip v-if="row.changed" title="与原始备份不同">
-          <span class="changed-dot" />
-        </a-tooltip>
-        <a-tooltip v-if="row.value" title="复制">
-          <a-button type="text" size="small" @click="copyText(row.value, '已复制')">
-            <template #icon><CopyOutlined /></template>
-          </a-button>
-        </a-tooltip>
-        <a-tooltip v-if="row.revealable" :title="row.path">
-          <a-button type="text" size="small" @click="reveal(row.field)">
-            <template #icon><FolderOpenOutlined /></template>
-          </a-button>
-        </a-tooltip>
-        <a-tooltip v-else :title="row.path">
-          <span class="muted reg-hint">注册表</span>
-        </a-tooltip>
-      </div>
+    <div class="plain-table-wrap" v-if="rows.length">
+      <table class="plain-table">
+        <thead><tr><th scope="col">Identifier</th><th scope="col">Current value</th><th scope="col">Location</th></tr></thead>
+        <tbody><tr v-for="row in rows" :key="row.field">
+          <td><span>{{ row.field === 'sharedDeviceId' ? 'Shared device ID' : row.label }}</span><span class="changed-label" v-if="row.changed">Changed from backup</span></td>
+          <td><code class="id-value">{{ row.value || (row.value === '' ? '(empty)' : '(missing)') }}</code>
+            <button v-if="row.value" type="button" class="row-action copy-id" :aria-label="'Copy ' + (row.field === 'sharedDeviceId' ? 'Shared device ID' : row.label)" @click="copyText(row.value, 'Copied')">Copy</button>
+          </td>
+          <td><button v-if="row.revealable" class="row-action" type="button" :title="row.path" @click="reveal(row.field)">Show file</button><span v-else class="quiet-state" :title="row.path">Registry</span></td>
+        </tr></tbody>
+      </table>
     </div>
-  </a-card>
+    <p class="setting-note">The identifiers are stored in <code>storage.json</code>, <code>machineid</code>, <code>state.vscdb</code>, and the shared Microsoft DeveloperTools <code>deviceid</code>.</p>
+  </DeskToolGroup>
 </template>
 
 <style scoped>
-.tool-card { border: 1px solid var(--kal-border); }
-.tool-title { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; font-size: 16px; }
-.backup-note { margin-left: 8px; font-size: 12px; }
-/* .kal-tool-desc / .kal-tool-hint 与其它工具卡共用，在 assets/styles.css */
-.tool-alert { margin-top: 14px; }
-.id-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--kal-border);
-}
-.id-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 3px 4px 3px 10px;
-  border: 1px solid var(--kal-border);
-  border-radius: 8px;
-  background: var(--kal-block-bg);
-  font-size: 12px;
-}
-/* 和原始备份不同的项：描边换成主题色，一眼看出这次重置改了哪些 */
-.id-chip.changed { border-color: color-mix(in srgb, var(--kal-primary) 45%, var(--kal-border)); }
-.id-label { flex: 0 0 auto; color: var(--kal-muted); }
-/* 64 位 hex 在窄窗口下允许断行，不撑破卡片 */
-.value-text { min-width: 0; word-break: break-all; }
-.changed-dot {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--kal-primary);
-}
-.id-chip :deep(.ant-btn) { flex: 0 0 auto; width: 22px; height: 22px; min-width: 22px; padding: 0; font-size: 12px; }
-.reg-hint { flex: 0 0 auto; padding-right: 6px; cursor: help; }
-.spacer { flex: 1 1 auto; }
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-.muted { color: var(--kal-muted); }
+.id-value { overflow-wrap: anywhere; }
+.copy-id { margin-inline-start: 8px; }
+.changed-label { display: block; color: var(--desk-secondary); font-size: 12px; }
+.tool-alert { margin-top: 12px; }
 </style>

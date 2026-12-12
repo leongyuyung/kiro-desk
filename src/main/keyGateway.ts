@@ -571,14 +571,13 @@ function forwardGeneric(
   label: string,
   baseFn: (region: string) => string,
   credential: KeyCredential,
-  getRegion: RegionProvider
+  region: string
 ): void {
   const chunks: Buffer[] = []
   req.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)))
   req.on('error', () => undefined)
   req.on('end', () => {
     const bodyBuf = stripProfileArnFromBody(Buffer.concat(chunks))
-    const region = getRegion()
     let target: URL
     try {
       target = new URL(baseFn(region) + req.url)
@@ -797,7 +796,7 @@ function makeGenericHandler(
   return function handle(req, res) {
     const credential = preflight(req, res, getCredential)
     if (!credential) return
-    forwardGeneric(req, res, label, baseFn, credential, getRegion)
+    forwardGeneric(req, res, label, baseFn, credential, getRegion())
   }
 }
 
@@ -838,7 +837,7 @@ function makeCpsHandler(getCredential: KeyProvider, getRegion: RegionProvider): 
         })
       return
     }
-    forwardGeneric(req, res, 'CPS', managementBase, credential, getRegion)
+    forwardGeneric(req, res, 'CPS', managementBase, credential, region)
   }
 }
 

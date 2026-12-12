@@ -14,14 +14,14 @@ const emit = defineEmits<{ select: [index: number] }>()
 /** profileArn 只显示末段 */
 function arnLabel(arn: string | null | undefined): string {
   if (arn === undefined) return ''
-  if (arn === null) return '不带 profileArn'
+  if (arn === null) return 'No profileArn'
   return `profile/${arn.split('/').pop() ?? arn}`
 }
 
 const OUTCOME: Record<ChatRawAttempt['outcome'], { color: string; text: string }> = {
-  success: { color: 'success', text: '成功' },
-  error: { color: 'error', text: '失败' },
-  cancelled: { color: 'default', text: '已中止' }
+  success: { color: 'success', text: 'Success' },
+  error: { color: 'error', text: 'Failed' },
+  cancelled: { color: 'default', text: 'Cancelled' }
 }
 </script>
 
@@ -33,17 +33,17 @@ const OUTCOME: Record<ChatRawAttempt['outcome'], { color: string; text: string }
       type="button"
       class="attempt"
       :class="{ ok: attempt.outcome !== 'error' }"
-      :title="`查看第 ${i + 1} 次请求的完整返回`"
+      :title="`View full response for request ${i + 1}`"
       @click="emit('select', i)"
     >
       <div class="attempt-head">
-        <span class="attempt-no">第 {{ i + 1 }} 次</span>
+        <span class="attempt-no">Request {{ i + 1 }}</span>
         <a-tag :color="OUTCOME[attempt.outcome].color">{{ OUTCOME[attempt.outcome].text }}</a-tag>
         <span>{{ endpointName(attempt.url) }}</span>
         <span v-if="attempt.profileArn !== undefined" class="mono muted">
           {{ arnLabel(attempt.profileArn) }}
         </span>
-        <span class="mono muted">{{ attempt.status ? `HTTP ${attempt.status}` : '无响应' }}</span>
+        <span class="mono muted">{{ attempt.status ? `HTTP ${attempt.status}` : 'No response' }}</span>
         <span class="mono muted">{{ attempt.durationMs }}ms</span>
         <RightOutlined class="attempt-arrow" />
       </div>

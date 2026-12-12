@@ -40,10 +40,10 @@ const FRESH_MODAL_Z_INDEX = 1100
 const email = computed(() => displayEmail(props.account.email, maskAccount('email')))
 
 const columns = [
-  { title: '名称', dataIndex: 'label', key: 'label', width: 130, ellipsis: true },
-  { title: 'API Key（仅前缀）', key: 'key' },
-  { title: '创建时间', key: 'createdAt', width: 160 },
-  { title: '操作', key: 'action', width: 64, align: 'center' as const }
+  { title: 'Name', dataIndex: 'label', key: 'label', width: 130, ellipsis: true },
+  { title: 'API key prefix', key: 'key' },
+  { title: 'Created', key: 'createdAt', width: 160 },
+  { title: 'Action', key: 'action', width: 64, align: 'center' as const }
 ]
 
 /** 正在删除的 keyId，用于该行按钮的加载态 */
@@ -58,7 +58,7 @@ async function loadList(): Promise<void> {
   try {
     const res = await window.api.listAccountApiKeys(toPlain(props.account))
     if (!res.success || !res.data) {
-      listError.value = res.error || '获取 API Key 列表失败'
+      listError.value = res.error || 'Could not load API keys'
       return
     }
     listError.value = ''
@@ -78,7 +78,7 @@ async function submit(): Promise<void> {
   try {
     // 响应式代理无法结构化克隆，过 IPC 前先剥成普通对象
     const res = await window.api.createAccountApiKey(toPlain(props.account), name)
-    if (!res.success || !res.data) return void message.error(res.error || '生成失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not create key')
 
     const data = res.data
     applyRefreshed(data.refreshed)
@@ -108,17 +108,17 @@ async function submit(): Promise<void> {
 /** 删除一个 Key：二次确认后调用控制面，成功再重新拉列表刷新 */
 function removeKey(record: AccountApiKeyItem): void {
   confirmDanger({
-    title: '删除 API Key',
-    content: `确认删除「${record.label || record.keyPrefix}」？删除后使用该 Key 的服务将立即失效，且不可恢复。`,
-    okText: '确认删除',
+    title: 'Delete API key',
+    content: `Delete ${record.label || record.keyPrefix}? This permanently disables the key and any services that use it.`,
+    okText: 'Delete key',
     okButtonProps: { type: 'primary', danger: true },
     onOk: async () => {
       deletingId.value = record.keyId
       try {
         const res = await window.api.deleteAccountApiKey(toPlain(props.account), record.keyId)
-        if (!res.success) return void message.error(res.error || '删除失败')
+        if (!res.success) return void message.error(res.error || 'Could not delete key')
         applyRefreshed(res.data?.refreshed)
-        message.success('已删除')
+        message.success('Key deleted')
         await loadList()
       } finally {
         deletingId.value = ''
@@ -129,7 +129,7 @@ function removeKey(record: AccountApiKeyItem): void {
 
 function copyFresh(): void {
   if (!freshKey.value) return
-  copyText(freshKey.value.apiKey, '已复制完整 API Key')
+  copyText(freshKey.value.apiKey, 'Full API key copied')
 }
 
 /** 关闭明文弹窗即丢弃完整 Key（顶部提示已说明只显示这一次） */
@@ -143,7 +143,7 @@ onMounted(loadList)
 <template>
   <a-modal
     :open="true"
-    :title="`API Key 管理（${email}）`"
+    :title="`API keys for ${email}`"
     centered
     width="780px"
     :footer="null"
@@ -154,10 +154,10 @@ onMounted(loadList)
       <a-form layout="vertical" class="create-form">
         <a-row :gutter="12" align="bottom">
           <a-col :span="18">
-            <a-form-item label="密钥名称">
+            <a-form-item label="Key name">
               <a-input
                 v-model:value="label"
-                placeholder="例如：本地网关（留空则随机生成密钥名称）"
+                placeholder="Local gateway (random name if blank)"
                 :maxlength="64"
                 allow-clear
                 @press-enter="submit"
@@ -167,7 +167,7 @@ onMounted(loadList)
           <a-col :span="6">
             <a-form-item label=" ">
               <a-button type="primary" block :loading="creating" @click="submit">
-                生成 API Key
+                Create API key
               </a-button>
             </a-form-item>
           </a-col>
@@ -178,11 +178,11 @@ onMounted(loadList)
            这类会被误读成「该账号没有 Key」的信息 -->
       <template v-if="listError">
         <div class="table-area table-area-error">
-          <a-result status="error" title="获取 API Key 列表失败" :sub-title="listError">
+          <a-result status="error" title="Could not load API keys" :sub-title="listError">
             <template #extra>
               <a-button type="primary" :loading="loading" @click="loadList">
                 <template #icon><ReloadOutlined /></template>
-                重试
+                Try again
               </a-button>
             </template>
           </a-result>
@@ -192,16 +192,16 @@ onMounted(loadList)
       <!-- 首次加载还没出结果：只显示加载态，不先把标题和空表格摆出来 -->
       <template v-else-if="!loaded">
         <div class="table-area table-area-error">
-          <a-spin :spinning="true" tip="加载中..." />
+          <a-spin :spinning="true" tip="Loading…" />
         </div>
       </template>
 
       <template v-else>
         <div class="list-head">
-          <span class="list-title">已创建的 API Key（{{ keys.length }}）</span>
+          <span class="list-title">API keys ({{ keys.length }})</span>
           <a-button type="text" size="small" :loading="loading" @click="loadList">
             <template #icon><ReloadOutlined /></template>
-            刷新
+            Refresh
           </a-button>
         </div>
 
@@ -231,7 +231,7 @@ onMounted(loadList)
                   size="small"
                   danger
                   :loading="deletingId === record.keyId"
-                  title="删除"
+                  title="Delete"
                   @click="removeKey(record)"
                 >
                   <template #icon><DeleteOutlined /></template>
@@ -239,14 +239,14 @@ onMounted(loadList)
               </template>
             </template>
             <template #emptyText>
-              <span class="muted">{{ loading ? '加载中...' : '该账号还没有创建过 API Key' }}</span>
+              <span class="muted">{{ loading ? 'Loading…' : 'This account has no API keys yet' }}</span>
             </template>
           </a-table>
         </div>
       </template>
 
       <div class="modal-foot">
-        <a-button type="primary" @click="emit('close')">完成</a-button>
+        <a-button type="primary" @click="emit('close')">Done</a-button>
       </div>
     </div>
   </a-modal>
@@ -255,7 +255,7 @@ onMounted(loadList)
   <a-modal
     v-if="freshKey"
     :open="true"
-    title="API Key 已生成"
+    title="API key created"
     centered
     width="560px"
     :z-index="FRESH_MODAL_Z_INDEX"
@@ -264,19 +264,19 @@ onMounted(loadList)
     <a-alert
       type="warning"
       show-icon
-      description="完整 API Key 只显示这一次，关闭本窗口后无法再次获取，列表中只会保留前缀。"
+      description="Copy the full key before closing. The list shows only its prefix."
     />
     <div class="fresh-rows">
       <div class="fresh-row">
-        <span class="fresh-label muted">名称</span>
+        <span class="fresh-label muted">Name</span>
         <span class="fresh-value">{{ freshKey.label || '-' }}</span>
       </div>
       <div class="fresh-row">
-        <span class="fresh-label muted">创建时间</span>
+        <span class="fresh-label muted">Created</span>
         <span class="fresh-value mono">{{ formatFullDateTime(freshKey.createdAt) }}</span>
       </div>
       <div class="fresh-row">
-        <span class="fresh-label muted">区域</span>
+        <span class="fresh-label muted">Region</span>
         <span class="fresh-value mono">{{ freshKey.region }}</span>
       </div>
       <div class="fresh-row is-key">
@@ -289,13 +289,13 @@ onMounted(loadList)
       <div class="fresh-footer">
         <a-button @click="addOpen = true">
           <template #icon><KeyOutlined /></template>
-          添加到 API Key 管理
+          Add to API Keys
         </a-button>
         <span class="footer-spacer" />
-        <a-button @click="closeFresh">关闭</a-button>
+        <a-button @click="closeFresh">Close</a-button>
         <a-button type="primary" @click="copyFresh">
           <template #icon><CopyOutlined /></template>
-          复制 API Key
+          Copy API key
         </a-button>
       </div>
     </template>

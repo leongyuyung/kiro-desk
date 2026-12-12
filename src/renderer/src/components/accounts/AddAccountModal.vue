@@ -83,16 +83,16 @@ const form = reactive({
 const methods = [
   {
     key: 'online' as const,
-    title: '在线登录',
-    desc: '打开浏览器授权，自动获取凭证',
+    title: 'Browser sign-in',
+    desc: 'Sign in through your browser to retrieve credentials.',
     icon: GlobalOutlined,
     recommended: true
   },
-  { key: 'oidc' as const, title: 'OIDC 凭证', desc: '手动填写 Refresh Token 等凭证', icon: ApiOutlined },
+  { key: 'oidc' as const, title: 'OIDC credentials', desc: 'Enter a refresh token and other credentials.', icon: ApiOutlined },
   {
     key: 'local' as const,
-    title: '本地 Kiro 凭证',
-    desc: '读取 Kiro IDE 已登录的账号',
+    title: 'Local Kiro credentials',
+    desc: 'Use the account signed in to Kiro IDE.',
     icon: CloudDownloadOutlined
   }
 ]
@@ -104,14 +104,14 @@ const methods = [
 const importEntries = [
   {
     key: 'file' as const,
-    title: '从文件导入',
-    desc: '拖拽或选择 JSON 文件，可一次多选',
+    title: 'Import from files',
+    desc: 'Drop or select one or more JSON files.',
     icon: InboxOutlined
   },
   {
     key: 'text' as const,
-    title: '输入 JSON 导入',
-    desc: '粘贴卡密、JSON、CSV 等文本',
+    title: 'Import pasted text',
+    desc: 'Paste credential lines, JSON, or CSV.',
     icon: FileTextOutlined
   }
 ]
@@ -128,12 +128,12 @@ const providers: {
   icon: typeof GoogleOutlined
   color: string
 }[] = [
-  { key: 'Google', title: 'Google 账号', desc: '使用 Google 账号快捷登录', icon: GoogleOutlined, color: '#ea4335' },
-  { key: 'Github', title: 'GitHub 账号', desc: '使用 GitHub 账号快捷登录', icon: GithubOutlined, color: '#24292f' },
+  { key: 'Google', title: 'Google account', desc: 'Sign in with Google.', icon: GoogleOutlined, color: '#ea4335' },
+  { key: 'Github', title: 'GitHub account', desc: 'Sign in with GitHub.', icon: GithubOutlined, color: '#24292f' },
   {
     key: 'BuilderId',
     title: 'AWS Builder ID',
-    desc: '设备码授权，适用于个人 Builder ID',
+    desc: 'Use a device code for your personal Builder ID.',
     icon: SafetyCertificateOutlined,
     color: '#ff9900'
   },
@@ -150,20 +150,20 @@ const isSocial = (): boolean => isSocialIdp(form.provider)
 
 /** 手填凭证时的登录方式选项：social 只要 refreshToken，IdC 还需要 clientId / secret */
 const PROVIDER_OPTIONS: { value: IdpType; label: string }[] = [
-  { value: 'BuilderId', label: 'Builder ID（IdC，需要 Client ID / Secret）' },
-  { value: 'Enterprise', label: 'Enterprise（IdC，需要 Client ID / Secret）' },
-  { value: 'Github', label: 'GitHub（社交登录，只需 Refresh Token）' },
-  { value: 'Google', label: 'Google（社交登录，只需 Refresh Token）' }
+  { value: 'BuilderId', label: 'Builder ID (IdC, requires a client ID and secret)' },
+  { value: 'Enterprise', label: 'Enterprise (IdC, requires a client ID and secret)' },
+  { value: 'Github', label: 'GitHub (requires a refresh token only)' },
+  { value: 'Google', label: 'Google (requires a refresh token only)' }
 ]
 
 /** 各步骤的标题与副标题；waiting 步骤的副标题是实时提示，单独取 */
 const STEP_TEXT: Record<Step, { title: string; sub: string }> = {
-  method: { title: '添加账号', sub: '选择一种方式来添加你的 Kiro 账号' },
-  online: { title: '选择登录方式', sub: '浏览器授权完成后会自动回到应用' },
-  enterprise: { title: 'Enterprise SSO', sub: '填写组织的 IAM Identity Center 地址' },
-  waiting: { title: '等待浏览器授权', sub: '' },
-  oidc: { title: '凭证信息', sub: '确认凭证后会联网校验并拉取用量' },
-  local: { title: '凭证信息', sub: '确认凭证后会联网校验并拉取用量' }
+  method: { title: 'Add account', sub: 'Choose how to add your Kiro account.' },
+  online: { title: 'Choose a sign-in method', sub: 'The app resumes after you sign in through your browser.' },
+  enterprise: { title: 'Enterprise SSO', sub: 'Enter your organization’s IAM Identity Center URL.' },
+  waiting: { title: 'Waiting for browser authorization', sub: '' },
+  oidc: { title: 'Account credentials', sub: 'The app will verify the credentials and retrieve usage.' },
+  local: { title: 'Account credentials', sub: 'The app will verify the credentials and retrieve usage.' }
 }
 
 /**
@@ -202,7 +202,7 @@ function teardownLogin(): void {
 function beginWaiting(method: OnlineLoginMethod): void {
   waiting.method = method
   waiting.opening = true
-  waiting.hint = '正在打开浏览器，请稍候…'
+  waiting.hint = 'Opening your browser…'
   waiting.error = ''
   waiting.userCode = ''
   step.value = 'waiting'
@@ -245,13 +245,13 @@ function close(): void {
 // ============ 在线登录 ============
 
 async function finishOnline(credentials: OnlineLoginCredentials): Promise<void> {
-  waiting.hint = '正在获取账号信息…'
+  waiting.hint = 'Retrieving account details…'
   const res = await accountsStore.addByOnlineLogin(credentials)
   if (!res.ok) {
-    waiting.error = res.error || '添加失败'
+    waiting.error = res.error || 'Could not add the account'
     return
   }
-  message.success(`已添加 ${res.account?.email}`)
+  message.success(`Added ${res.account?.email}`)
   close()
 }
 
@@ -272,7 +272,7 @@ function pollLogin(
   pollTimer = setTimeout(async () => {
     const res = await request()
     if (!res.success) {
-      waiting.error = res.error || '授权失败'
+      waiting.error = res.error || 'Authorization failed'
       return
     }
     if (res.data?.completed && res.data.credentials) {
@@ -290,14 +290,14 @@ async function startSocial(provider: 'Google' | 'Github'): Promise<void> {
   unsubscribeSocial?.()
   unsubscribeSocial = window.api.onSocialCallback(async (payload) => {
     if (payload.error) {
-      waiting.error = `授权失败：${payload.error}`
+      waiting.error = `Authorization failed (${payload.error})`
       return
     }
     if (!payload.code || !payload.state) return
-    waiting.hint = '正在交换 Token…'
+    waiting.hint = 'Exchanging tokens…'
     const res = await window.api.completeSocialLogin(payload.code, payload.state)
     if (!res.success || !res.data) {
-      waiting.error = res.error || 'Token 交换失败'
+      waiting.error = res.error || 'Token exchange failed'
       return
     }
     await finishOnline(res.data)
@@ -306,11 +306,11 @@ async function startSocial(provider: 'Google' | 'Github'): Promise<void> {
   const res = await window.api.startSocialLogin(provider, privateMode.value)
   waiting.opening = false
   if (!res.success) {
-    waiting.error = res.error || '启动登录失败'
+    waiting.error = res.error || 'Could not start sign-in'
     return
   }
   waiting.verificationUri = res.data?.loginUrl ?? ''
-  waiting.hint = '已打开浏览器，请完成登录后自动返回'
+  waiting.hint = 'Complete sign-in in your browser. The app will resume automatically.'
   applyOpenInfo(res.data)
 }
 
@@ -318,12 +318,12 @@ async function startSocial(provider: 'Google' | 'Github'): Promise<void> {
 function applyOpenInfo(info?: { privateMode: boolean; browser?: string }): void {
   if (!privateMode.value) return
   if (info?.privateMode) {
-    waiting.hint = `已在 ${info.browser ?? '浏览器'} 无痕窗口打开，请完成登录后自动返回`
+    waiting.hint = `Opened a private window in ${info.browser ?? 'your browser'}. Complete sign-in there.`
     waiting.openedPrivately = true
     return
   }
   waiting.openedPrivately = false
-  waiting.hint = '没找到支持无痕的浏览器，已用默认浏览器打开（可能复用已登录身份）'
+  waiting.hint = 'Opened your default browser, which may use your existing sign-in.'
 }
 
 async function startBuilderId(): Promise<void> {
@@ -332,19 +332,19 @@ async function startBuilderId(): Promise<void> {
   const res = await window.api.startBuilderIdLogin(DEFAULT_REGION, privateMode.value)
   waiting.opening = false
   if (!res.success || !res.data) {
-    waiting.error = res.error || '启动登录失败'
+    waiting.error = res.error || 'Could not start sign-in'
     return
   }
   waiting.userCode = res.data.userCode
   waiting.verificationUri = res.data.verificationUri
-  waiting.hint = '已打开浏览器，请确认下方验证码后完成授权'
+  waiting.hint = 'Confirm the code below and complete authorization in your browser.'
   applyOpenInfo(res.data)
   pollLogin(window.api.pollBuilderIdLogin, Math.max(2, res.data.interval) * 1000)
 }
 
 async function startEnterprise(): Promise<void> {
   if (!/^https:\/\//i.test(enterpriseForm.startUrl.trim())) {
-    return void message.warning('请填写以 https:// 开头的 SSO Start URL')
+    return void message.warning('Enter an SSO start URL beginning with https://')
   }
   beginWaiting('Enterprise')
 
@@ -358,11 +358,11 @@ async function startEnterprise(): Promise<void> {
   const res = await window.api.startEnterpriseLogin(startUrl, enterpriseForm.region, privateMode.value)
   waiting.opening = false
   if (!res.success || !res.data) {
-    waiting.error = res.error || '启动登录失败'
+    waiting.error = res.error || 'Could not start sign-in'
     return
   }
   waiting.verificationUri = res.data.authorizeUrl
-  waiting.hint = '已打开浏览器，请在 IAM Identity Center 中完成授权'
+  waiting.hint = 'Complete authorization in IAM Identity Center.'
   applyOpenInfo(res.data)
   pollLogin(window.api.pollEnterpriseLogin, ENTERPRISE_POLL_MS)
 }
@@ -394,7 +394,7 @@ function goBack(): void {
 
 function copyUserCode(): void {
   if (!waiting.userCode) return
-  copyText(waiting.userCode, '验证码已复制')
+  copyText(waiting.userCode, 'Verification code copied')
 }
 
 async function reopenBrowser(): Promise<void> {
@@ -409,23 +409,23 @@ async function loadFromLocalKiro(): Promise<void> {
   loadingLocal.value = true
   try {
     const res = await window.api.readLocalKiroCredentials()
-    if (!res.success || !res.data) return void message.error(res.error || '读取失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not read credentials')
     form.refreshToken = res.data.refreshToken
     form.clientId = res.data.clientId
     form.clientSecret = res.data.clientSecret
     form.region = res.data.region
     form.provider = res.data.provider
     step.value = 'oidc'
-    message.success('已读取本地 Kiro 凭证，确认后点击添加')
+    message.success('Local Kiro credentials loaded. Review them, then choose Verify and add.')
   } finally {
     loadingLocal.value = false
   }
 }
 
 async function submitCredentials(): Promise<void> {
-  if (!form.refreshToken.trim()) return void message.warning('请填写 Refresh Token')
+  if (!form.refreshToken.trim()) return void message.warning('Enter a refresh token')
   if (!isSocial() && (!form.clientId.trim() || !form.clientSecret.trim())) {
-    return void message.warning('IdC 账号需要 Client ID 与 Client Secret')
+    return void message.warning('IdC accounts require a client ID and client secret')
   }
 
   submitting.value = true
@@ -439,8 +439,8 @@ async function submitCredentials(): Promise<void> {
       nickname: form.nickname.trim() || undefined,
       password: form.password.trim() || undefined
     })
-    if (!res.ok) return void message.error(res.error || '添加失败')
-    message.success(`已添加 ${res.account?.email}`)
+    if (!res.ok) return void message.error(res.error || 'Could not add the account')
+    message.success(`Added ${res.account?.email}`)
     close()
   } finally {
     submitting.value = false
@@ -473,7 +473,7 @@ async function submitCredentials(): Promise<void> {
         <h3 class="add-title">{{ stepTitle }}</h3>
         <p class="add-sub">{{ stepSub }}</p>
       </div>
-      <a-button type="text" size="small" class="close" @click="close">✕</a-button>
+      <a-button type="text" size="small" class="close" aria-label="Close" @click="close">✕</a-button>
     </div>
 
     <!-- 方式选择 -->
@@ -488,14 +488,14 @@ async function submitCredentials(): Promise<void> {
         <span class="option-text">
           <span class="option-title">
             {{ item.title }}
-            <a-tag v-if="item.recommended" color="green" :bordered="false">推荐</a-tag>
+            <a-tag v-if="item.recommended" color="green" :bordered="false">Recommended</a-tag>
           </span>
           <span class="option-desc">{{ item.desc }}</span>
         </span>
         <LoadingOutlined v-if="item.key === 'local' && loadingLocal" />
       </button>
 
-      <div class="option-group-label">或批量导入已有账号</div>
+      <div class="option-group-label">Import existing accounts</div>
       <button
         v-for="item in importEntries"
         :key="item.key"
@@ -515,8 +515,8 @@ async function submitCredentials(): Promise<void> {
       <div class="private-row">
         <span>
           <SafetyCertificateOutlined />
-          隐私 / 无痕模式
-          <span class="add-sub" style="margin: 0 0 0 6px">用无痕窗口打开，避免复用已登录身份</span>
+          Private browsing
+          <span class="add-sub" style="margin: 0 0 0 6px">Open a private window to start a new browser session.</span>
         </span>
         <a-switch v-model:checked="privateMode" />
       </div>
@@ -540,7 +540,7 @@ async function submitCredentials(): Promise<void> {
         type="warning"
         show-icon
         style="margin-top: 12px"
-        message="Google / GitHub 登录期间会临时接管 kiro:// 协议以接收回调，流程结束后自动归还给 Kiro IDE。"
+        message="During Google or GitHub sign-in, the app handles the kiro:// callback. It restores Kiro IDE as the handler when sign-in ends."
       />
     </template>
 
@@ -553,23 +553,23 @@ async function submitCredentials(): Promise<void> {
             placeholder="https://d-xxxxxxxxxx.awsapps.com/start"
           />
         </a-form-item>
-        <a-form-item label="SSO 区域">
+        <a-form-item label="SSO region">
           <RegionSelect v-model:value="enterpriseForm.region" />
         </a-form-item>
       </a-form>
       <a-button type="primary" block size="large" style="margin-top: 6px" @click="startEnterprise">
-        打开浏览器授权
+        Open browser to authorize
       </a-button>
     </template>
 
     <!-- 等待授权 -->
     <div v-else-if="step === 'waiting'" class="waiting">
       <template v-if="waiting.error">
-        <a-result status="error" :title="waiting.error" sub-title="可以重试，或返回选择其它登录方式">
+        <a-result status="error" :title="waiting.error" sub-title="Try again or choose another sign-in method.">
           <template #extra>
             <a-space>
-              <a-button @click="backToOnline">返回</a-button>
-              <a-button type="primary" @click="retryWaiting">重试</a-button>
+              <a-button @click="backToOnline">Back</a-button>
+              <a-button type="primary" @click="retryWaiting">Try again</a-button>
             </a-space>
           </template>
         </a-result>
@@ -583,7 +583,7 @@ async function submitCredentials(): Promise<void> {
           <div v-if="privateMode" class="private-hint">
             <a-tag :color="waiting.openedPrivately ? 'green' : 'orange'" :bordered="false">
               <SafetyCertificateOutlined />
-              {{ waiting.openedPrivately ? '无痕窗口已打开' : '未启用无痕，已回退默认浏览器' }}
+              {{ waiting.openedPrivately ? 'Private window open' : 'Default browser open' }}
             </a-tag>
           </div>
 
@@ -598,9 +598,9 @@ async function submitCredentials(): Promise<void> {
         <a-space :size="12" style="justify-content: center; width: 100%; margin-top: 22px">
           <a-button v-if="!waiting.opening" @click="reopenBrowser">
             <template #icon><ReloadOutlined /></template>
-            重新打开浏览器
+            Reopen browser
           </a-button>
-          <a-button @click="backToOnline">取消</a-button>
+          <a-button @click="backToOnline">Cancel</a-button>
         </a-space>
       </template>
     </div>
@@ -608,7 +608,7 @@ async function submitCredentials(): Promise<void> {
     <!-- 凭证表单 -->
     <template v-else>
       <a-form layout="vertical">
-        <a-form-item label="登录方式" required>
+        <a-form-item label="Sign-in method" required>
           <a-select v-model:value="form.provider" :options="PROVIDER_OPTIONS" />
         </a-form-item>
 
@@ -616,7 +616,7 @@ async function submitCredentials(): Promise<void> {
           <a-textarea
             v-model:value="form.refreshToken"
             :rows="3"
-            placeholder="请输入 Refresh Token"
+            placeholder="Enter a refresh token"
             allow-clear
           />
         </a-form-item>
@@ -627,7 +627,7 @@ async function submitCredentials(): Promise<void> {
               <a-input
                 v-model:value="form.clientId"
                 :disabled="isSocial()"
-                :placeholder="isSocial() ? '社交登录无需填写' : '请输入 Client ID'"
+                :placeholder="isSocial() ? 'Optional for social sign-in' : 'Enter a client ID'"
                 allow-clear
               />
             </a-form-item>
@@ -637,7 +637,7 @@ async function submitCredentials(): Promise<void> {
               <a-input-password
                 v-model:value="form.clientSecret"
                 :disabled="isSocial()"
-                :placeholder="isSocial() ? '社交登录无需填写' : '请输入 Client Secret'"
+                :placeholder="isSocial() ? 'Optional for social sign-in' : 'Enter a client secret'"
                 allow-clear
               />
             </a-form-item>
@@ -645,25 +645,25 @@ async function submitCredentials(): Promise<void> {
         </a-row>
 
         <!-- 区域内部是「预设下拉 + 自定义输入」两个控件，独占一行才不会被挤变形 -->
-        <a-form-item label="区域">
+        <a-form-item label="Region">
           <RegionSelect v-model:value="form.region" />
         </a-form-item>
 
         <a-row :gutter="12">
           <a-col :span="12">
-            <a-form-item label="昵称（可选）">
+            <a-form-item label="Nickname (optional)">
               <a-input
                 v-model:value="form.nickname"
-                placeholder="留空则使用邮箱前缀"
+                placeholder="Uses the email prefix by default"
                 allow-clear
               />
             </a-form-item>
           </a-col>
           <a-col :span="12">
-            <a-form-item label="注册密码（可选）">
+            <a-form-item label="Registration password (optional)">
               <a-input
                 v-model:value="form.password"
-                placeholder="请输入注册密码，仅本地保存备查"
+                placeholder="Stored on this device for reference"
                 allow-clear
               />
             </a-form-item>
@@ -672,10 +672,10 @@ async function submitCredentials(): Promise<void> {
       </a-form>
 
       <a-space style="width: 100%; justify-content: flex-end">
-        <a-button @click="step = 'method'">返回</a-button>
+        <a-button @click="step = 'method'">Back</a-button>
         <a-button type="primary" :loading="submitting" @click="submitCredentials">
           <template #icon><CheckCircleFilled /></template>
-          校验并添加
+          Verify and add
         </a-button>
       </a-space>
     </template>

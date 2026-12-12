@@ -19,9 +19,9 @@ const props = withDefaults(
 const emit = defineEmits<{ change: [mode: AccountDisplayMode] }>()
 
 const options: { value: AccountDisplayMode; label: string; icon: Component }[] = [
-  { value: 'card', label: '卡片模式', icon: AppstoreOutlined },
-  { value: 'compact', label: '卡片紧凑模式', icon: BorderlessTableOutlined },
-  { value: 'list', label: '列表模式', icon: UnorderedListOutlined }
+  { value: 'card', label: 'Cards', icon: AppstoreOutlined },
+  { value: 'compact', label: 'Compact cards', icon: BorderlessTableOutlined },
+  { value: 'list', label: 'List', icon: UnorderedListOutlined }
 ]
 
 const current = computed(() => options.find((item) => item.value === props.value) ?? options[0])

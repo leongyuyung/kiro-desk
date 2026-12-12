@@ -1,11 +1,13 @@
 // 系统托盘（macOS 菜单栏）：展示当前账号信息，提供刷新 / 切号 / 显示窗口 / 退出
-import { Tray, Menu, app, clipboard, nativeImage } from 'electron'
+import { Tray, Menu, app, clipboard, nativeImage, nativeTheme } from 'electron'
 import type { MenuItemConstructorOptions, NativeImage } from 'electron'
 import { join } from 'path'
 import type { TrayAction, TraySnapshot } from '../shared/types'
+import { appIconPath } from './appIcons'
 
 let tray: Tray | null = null
 let snapshot: TraySnapshot = { total: 0, switchable: 0 }
+const APP_DISPLAY_NAME = 'Kiro Desk'
 
 interface TrayCallbacks {
   onShowWindow: () => void
@@ -15,6 +17,7 @@ interface TrayCallbacks {
 
 /** 登记一次后长期保留，供设置里动态关闭再启用托盘时复用 */
 let callbacks: TrayCallbacks | null = null
+let trayThemeListener: (() => void) | null = null
 
 // ============ 图标 ============
 
@@ -28,11 +31,12 @@ function iconDir(): string {
 
 /** 菜单项小图标，统一缩放到 16x16 */
 function icon(name: string, size = 16): NativeImage {
-  const key = `${name}@${size}`
+  const asset = name === 'app' ? appIconPath('tray') : join(iconDir(), `${name}.png`)
+  const key = `${asset}@${size}`
   const cached = iconCache.get(key)
   if (cached) return cached
   try {
-    const image = nativeImage.createFromPath(join(iconDir(), `${name}.png`))
+    const image = nativeImage.createFromPath(asset)
     const resized = image.isEmpty() ? image : image.resize({ width: size, height: size })
     iconCache.set(key, resized)
     return resized
@@ -49,10 +53,10 @@ function disabled(label: string, iconName?: string): MenuItemConstructorOptions 
 
 function buildMenu(): Menu {
   const items: MenuItemConstructorOptions[] = [
-    disabled(`Kiro Manager Lite v${app.getVersion()}`, 'app'),
+    disabled(`${APP_DISPLAY_NAME} v${app.getVersion()}`, 'app'),
     { type: 'separator' },
     disabled(
-      snapshot.email ? `已登录：${snapshot.email}` : '当前未登录 Kiro IDE',
+      snapshot.email ? `Signed in as ${snapshot.email}` : 'No account signed in to Kiro IDE',
       snapshot.email ? 'online' : 'offline'
     ),
     { type: 'separator' }
@@ -60,44 +64,44 @@ function buildMenu(): Menu {
 
   if (snapshot.email) {
     items.push(
-      disabled('当前账户', 'account'),
+      disabled('Current account', 'account'),
       disabled(`   ${snapshot.email}`),
       disabled(
-        `   身份: ${snapshot.idp ?? '未知'} | ${snapshot.subscription ?? '未知'} | ${snapshot.status ?? '未知'}`,
+        `   ${snapshot.idp ?? 'Unknown provider'} · ${snapshot.subscription ?? 'Unknown plan'} · ${snapshot.status ?? 'Unknown status'}`,
         snapshot.healthy ? 'ok' : 'warning'
       )
     )
     if (snapshot.usageLimit) {
       items.push(
-        disabled(`   用量: ${snapshot.usageCurrent ?? 0} / ${snapshot.usageLimit} Credits`, 'usage')
+        disabled(`   ${snapshot.usageCurrent ?? 0} of ${snapshot.usageLimit} credits used`, 'usage')
       )
     }
     if (snapshot.daysRemaining !== undefined) {
-      items.push(disabled(`   订阅: 剩 ${snapshot.daysRemaining} 天`, 'usage'))
+      items.push(disabled(`   Subscription days remaining: ${snapshot.daysRemaining}`, 'usage'))
     }
     if (snapshot.tokenLife) {
       items.push(disabled(`   Token: ${snapshot.tokenLife}`, 'refresh'))
     }
   } else {
-    items.push(disabled(`共 ${snapshot.total} 个账号，去主窗口切换一个使用`, 'account'))
+    items.push(disabled(`Open the main window to choose an account (${snapshot.total} managed)`, 'account'))
   }
 
   items.push(
     { type: 'separator' },
     {
-      label: '刷新账户信息',
+      label: 'Refresh Account',
       icon: icon('refresh'),
       enabled: !!snapshot.email,
       click: () => callbacks?.onAction('refresh')
     },
     {
-      label: `切换到下一个账户 (${snapshot.switchable} 个可用)`,
+      label: `Switch to Next Account (${snapshot.switchable} available)`,
       icon: icon('switch'),
       enabled: snapshot.switchable > 0,
       click: () => callbacks?.onAction('switch-next')
     },
     {
-      label: '复制当前邮箱',
+      label: 'Copy Current Email',
       icon: icon('copy'),
       enabled: !!snapshot.email,
       click: () => {
@@ -106,8 +110,8 @@ function buildMenu(): Menu {
       }
     },
     { type: 'separator' },
-    { label: '显示主窗口', icon: icon('window'), click: () => callbacks?.onShowWindow() },
-    { label: '退出程序', icon: icon('quit'), click: () => callbacks?.onQuit() }
+    { label: 'Show Main Window', icon: icon('window'), click: () => callbacks?.onShowWindow() },
+    { label: `Quit ${APP_DISPLAY_NAME}`, icon: icon('quit'), click: () => callbacks?.onQuit() }
   )
 
   return Menu.buildFromTemplate(items)
@@ -116,7 +120,7 @@ function buildMenu(): Menu {
 function refreshMenu(): void {
   tray?.setContextMenu(buildMenu())
   tray?.setToolTip(
-    snapshot.email ? `Kiro Manager Lite · ${snapshot.email}` : 'Kiro Manager Lite · 未登录'
+    snapshot.email ? `${APP_DISPLAY_NAME} · ${snapshot.email}` : `${APP_DISPLAY_NAME} · Signed out`
   )
 }
 
@@ -149,6 +153,14 @@ function createTray(cbs: TrayCallbacks): void {
     if (process.platform === 'darwin') image.setTemplateImage(true)
 
     tray = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image)
+    trayThemeListener = () => {
+      if (!tray) return
+      const next = icon('app', 18)
+      if (process.platform === 'darwin') next.setTemplateImage(true)
+      tray.setImage(next)
+      refreshMenu()
+    }
+    nativeTheme.on('updated', trayThemeListener)
     refreshMenu()
 
     tray.on('double-click', () => cbs.onShowWindow())
@@ -162,6 +174,8 @@ function createTray(cbs: TrayCallbacks): void {
 }
 
 export function destroyTray(): void {
+  if (trayThemeListener) nativeTheme.removeListener('updated', trayThemeListener)
+  trayThemeListener = null
   tray?.destroy()
   tray = null
 }

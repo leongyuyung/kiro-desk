@@ -36,9 +36,9 @@ async function submit(): Promise<void> {
     if (result.error) return void message.error(result.error)
     const synced = result.added ? await store.syncAll() : null
     if (synced && !synced.error) store.scheduleUsageRefresh()
-    const syncText = synced && !synced.error ? `；校验成功 ${synced.success}，失败 ${synced.failed}` : ''
+    const syncText = synced && !synced.error ? `. Verified ${synced.success}, failed ${synced.failed}` : ''
     message.success(
-      `已添加 ${result.added} 个，重复 ${result.skipped} 个，无效 ${result.invalid} 个${syncText}`
+      `Added ${result.added}, duplicates ${result.skipped}, invalid ${result.invalid}${syncText}`
     )
     emit('imported', result.added ?? 0)
     emit('close')
@@ -51,7 +51,7 @@ async function submit(): Promise<void> {
 <template>
   <a-modal
     :open="true"
-    title="批量导入 API Key"
+    title="Import API keys"
     centered
     :z-index="props.zIndex"
     :confirm-loading="importing"
@@ -59,15 +59,15 @@ async function submit(): Promise<void> {
     @cancel="emit('close')"
   >
     <a-form layout="vertical">
-      <a-form-item label="区域" required>
+      <a-form-item label="Region" required>
         <RegionSelect v-model:value="region" />
-        <div class="field-hint muted">本批 Key 共用该区域，导入后可在卡片上逐个调整</div>
+        <div class="field-hint muted">This is the default region for keys that omit a region.</div>
       </a-form-item>
       <a-form-item label="API Key" required>
         <a-textarea
           v-model:value="text"
           :rows="9"
-          placeholder="每行一个 ksk_ 开头的 API Key，自动忽略空行和重复项"
+          placeholder="Enter one ksk_ key per line, or use key----region to restore each key's region."
         />
       </a-form-item>
     </a-form>

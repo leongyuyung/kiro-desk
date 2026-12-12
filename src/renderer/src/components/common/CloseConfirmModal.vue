@@ -24,17 +24,17 @@ function choose(choice: 'minimize' | 'quit' | 'cancel'): void {
 <template>
   <a-modal
     :open="open"
-    title="关闭窗口"
+    title="Close window"
     centered
     :width="420"
     @cancel="choose('cancel')"
   >
-    <p class="close-question">关闭窗口后要如何处理？</p>
-    <p class="close-hint">可以在「设置 - 系统托盘」里固定这个行为，不再每次询问。</p>
+    <p class="close-question">What should happen when the window closes?</p>
+    <p class="close-hint">Set a default in Settings under System tray.</p>
     <template #footer>
-      <a-button @click="choose('cancel')">取消</a-button>
-      <a-button type="primary" danger @click="choose('quit')">退出程序</a-button>
-      <a-button type="primary" @click="choose('minimize')">最小化到托盘</a-button>
+      <a-button @click="choose('cancel')">Cancel</a-button>
+      <a-button type="primary" danger @click="choose('quit')">Quit</a-button>
+      <a-button type="primary" @click="choose('minimize')">Minimize to tray</a-button>
     </template>
   </a-modal>
 </template>

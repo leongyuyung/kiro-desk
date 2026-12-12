@@ -9,8 +9,16 @@ export function displayEmail(email: string, privacy: boolean): string {
   return privacy ? maskEmail(email) : email
 }
 
+/** Show a fixed mask for short credentials so visible ends never overlap. */
+export function maskSensitive(value: string | undefined, prefix = 8, suffix = 6, mask = '•'.repeat(24)): string {
+  if (!value) return '-'
+  if (value.length <= prefix + suffix) return mask
+  return `${value.slice(0, prefix)}${mask}${value.slice(-suffix)}`
+}
+
 /** API Key 统一展示：仅隐私模式开启时打码。 */
 export function maskKey(key: string): string {
+  if (key.length <= 4) return '********'
   if (key.length <= 16) return `${key.slice(0, 4)}${'*'.repeat(Math.max(4, key.length - 4))}`
   return `${key.slice(0, 8)}${'*'.repeat(Math.min(16, key.length - 16))}${key.slice(-8)}`
 }

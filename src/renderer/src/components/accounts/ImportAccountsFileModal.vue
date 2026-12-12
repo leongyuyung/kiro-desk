@@ -85,7 +85,7 @@ const hiddenMessageCount = computed(() =>
 function copyLog(): void {
   const lines = result.value?.messages ?? []
   if (!lines.length) return
-  copyText(lines.join('\n'), `已复制 ${lines.length} 条日志`)
+  copyText(lines.join('\n'), `Copied log entries (${lines.length})`)
 }
 
 function entryCount(entry: Entry): number {
@@ -95,8 +95,8 @@ function entryCount(entry: Entry): number {
 }
 
 function entryKind(entry: Entry): string {
-  if (entry.error) return '无法解析'
-  return entry.parsed?.fullData ? '完整备份' : '凭证条目'
+  if (entry.error) return 'Unreadable'
+  return entry.parsed?.fullData ? 'Full backup' : 'Credentials'
 }
 
 watch(
@@ -125,7 +125,7 @@ function beforeUpload(file: File): boolean {
 async function addFile(file: File): Promise<void> {
   // 同名同大小视为重复选择，避免同一个文件被导入两次
   if (entries.value.some((e) => e.name === file.name && e.size === file.size)) {
-    message.info(`${file.name} 已在列表中`)
+    message.info(`${file.name} is already listed`)
     return
   }
 
@@ -139,10 +139,10 @@ async function addFile(file: File): Promise<void> {
   try {
     // 去掉 BOM：带 BOM 的 JSON 会让 JSON.parse 直接抛错
     const text = (await file.text()).replace(/^\ufeff/, '')
-    if (!text.trim()) throw new Error('文件内容为空')
+    if (!text.trim()) throw new Error('The file is empty')
     const parsed = parseImportContent(text)
     const count = parsed.fullData ? (parsed.fullData.accounts?.length ?? 0) : parsed.items.length
-    if (count === 0) throw new Error('没有解析出有效凭证，请检查格式')
+    if (count === 0) throw new Error('No valid credentials found. Check the format.')
     update(entry.uid, { parsed })
   } catch (e) {
     update(entry.uid, { error: e instanceof Error ? e.message : String(e) })
@@ -163,9 +163,9 @@ function close(): void {
 
 /** 按列表顺序逐个导入，汇总成一份结果 */
 async function submit(): Promise<void> {
-  if (pendingCount.value) return void message.warning('还有文件正在读取，请稍候')
+  if (pendingCount.value) return void message.warning('Wait for the files to finish loading')
   const list = usable.value
-  if (list.length === 0) return void message.warning('请先添加可导入的文件')
+  if (list.length === 0) return void message.warning('Add at least one valid file to import')
 
   importing.value = true
   const merged: BatchResult = { success: 0, failed: 0, skipped: 0, messages: [] }
@@ -192,16 +192,16 @@ async function submit(): Promise<void> {
       merged.skipped += single.skipped
       if (single.failedItems?.length) collectedFailed.push(...single.failedItems)
       merged.messages.push(
-        `【${entry.name}】成功 ${single.success}，跳过 ${single.skipped}，失败 ${single.failed}`,
+        `${entry.name}: added ${single.success}, skipped ${single.skipped}, failed ${single.failed}`,
         ...single.messages.map((line) => `  ${line}`)
       )
     }
 
     result.value = merged
     failedItems.value = collectedFailed
-    const summary = `成功 ${merged.success}，跳过 ${merged.skipped}，失败 ${merged.failed}`
-    if (merged.success) message.success(`${list.length} 个文件导入完成：${summary}`)
-    else message.warning(`没有成功导入的账号（${summary}）`)
+    const summary = `Added ${merged.success}, skipped ${merged.skipped}, failed ${merged.failed}`
+    if (merged.success) message.success(`Imported files (${list.length}). ${summary}`)
+    else message.warning(`No accounts imported. ${summary}`)
     // 全部顺利才自动关闭；有失败时留下弹窗给用户看日志与重试
     if (merged.success && !merged.failed) close()
   } finally {
@@ -216,7 +216,7 @@ async function retryFailed(): Promise<void> {
   const retryList = failedItems.value
   if (retryList.length === 0) return
   importing.value = true
-  currentName.value = `重试 ${retryList.length} 个失败账号`
+  currentName.value = `Retrying failed accounts (${retryList.length})`
   try {
     const single = await accountsStore.importItems(retryList)
     const base = result.value ?? { success: 0, failed: 0, skipped: 0, messages: [] }
@@ -225,14 +225,14 @@ async function retryFailed(): Promise<void> {
     // 失败数以本轮为准（重试成功的要从失败里扣掉）
     base.failed = base.failed - retryList.length + single.failed
     base.messages.push(
-      `【重试 ${retryList.length} 个失败账号】成功 ${single.success}，跳过 ${single.skipped}，失败 ${single.failed}`,
+      `Retried ${retryList.length}. Added ${single.success}, skipped ${single.skipped}, failed ${single.failed}`,
       ...single.messages.map((line) => `  ${line}`)
     )
     result.value = { ...base }
     failedItems.value = single.failedItems ?? []
-    const summary = `成功 ${single.success}，跳过 ${single.skipped}，失败 ${single.failed}`
-    if (single.success) message.success(`重试完成：${summary}`)
-    else message.warning(`重试没有新增成功（${summary}）`)
+    const summary = `Added ${single.success}, skipped ${single.skipped}, failed ${single.failed}`
+    if (single.success) message.success(`Retry complete. ${summary}`)
+    else message.warning(`No accounts added on retry. ${summary}`)
   } finally {
     importing.value = false
     currentName.value = ''
@@ -246,9 +246,9 @@ async function exportFailed(): Promise<void> {
   try {
     const content = buildImportItemsJson(failedItems.value)
     const res = await window.api.exportToFile(content, failedItemsFilename(failedItems.value.length))
-    if (!res.success) return void message.error(res.error || '导出失败')
+    if (!res.success) return void message.error(res.error || 'Export failed')
     if (!res.data?.saved) return
-    message.success(`已导出 ${failedItems.value.length} 个失败账号`)
+    message.success(`Exported failed accounts (${failedItems.value.length})`)
   } finally {
     exporting.value = false
   }
@@ -268,9 +268,9 @@ async function exportFailed(): Promise<void> {
     <template #title>
       <span class="modal-title">
         <ImportOutlined />
-        从文件导入账号
+        Import accounts from files
         <a-tag v-if="usable.length" color="blue" style="margin: 0">
-          {{ usable.length }} 个文件 · 共 {{ totalCount }} 条
+          {{ usable.length }} files, {{ totalCount }} entries
         </a-tag>
       </span>
     </template>
@@ -286,10 +286,10 @@ async function exportFailed(): Promise<void> {
       <!-- 自己包一层做撑高与居中，不去改 ant 内部元素的 display -->
       <div class="drop-inner">
         <p class="drop-icon"><InboxOutlined /></p>
-        <p class="drop-title">点击选择，或把文件拖到这里</p>
+        <p class="drop-title">Choose files or drag them here</p>
         <p class="drop-hint">
-          支持一次选择多个文件，按列表顺序依次导入。
-          可用格式：完整备份 JSON、精简 JSON、卡密 TXT、CSV
+          Files import in the order listed.
+          Supports full backups, compact JSON, credential lines in TXT, and CSV.
         </p>
       </div>
     </a-upload-dragger>
@@ -304,14 +304,14 @@ async function exportFailed(): Promise<void> {
               <span class="file-error">{{ entry.error }}</span>
             </template>
             <template v-else-if="entry.parsed">
-              {{ entryKind(entry) }} · {{ entryCount(entry) }} 条 · {{ formatBytes(entry.size) }}
+              {{ entryKind(entry) }}, {{ entryCount(entry) }} entries, {{ formatBytes(entry.size) }}
             </template>
             <template v-else>
-              <LoadingOutlined /> 正在读取…
+              <LoadingOutlined /> Reading…
             </template>
           </div>
         </div>
-        <a-tag v-if="entry.error" color="red" style="margin: 0">跳过</a-tag>
+        <a-tag v-if="entry.error" color="red" style="margin: 0">Skipped</a-tag>
         <a-button type="text" size="small" danger :disabled="importing" @click="remove(entry.uid)">
           <template #icon><DeleteOutlined /></template>
         </a-button>
@@ -319,7 +319,7 @@ async function exportFailed(): Promise<void> {
     </div>
 
     <div v-if="hasCredentialItems && !importing" class="hint-line muted">
-      凭证条目会在导入时联网校验并拉取用量，并发 {{ importConcurrency }}（可在设置里调整）
+      The app verifies credentials and retrieves usage. Concurrent checks: {{ importConcurrency }}. Adjust in Settings.
     </div>
 
     <a-alert
@@ -327,10 +327,10 @@ async function exportFailed(): Promise<void> {
       type="info"
       show-icon
       style="margin-top: 12px"
-      :message="`正在导入第 ${currentIndex}/${usable.length} 个文件：${currentName}`"
+      :message="`Importing file ${currentIndex}/${usable.length} (${currentName})`"
       :description="
         accountsStore.tasks.import.running
-          ? `校验进度 ${accountsStore.tasks.import.done}/${accountsStore.tasks.import.total}`
+          ? `Verifying ${accountsStore.tasks.import.done}/${accountsStore.tasks.import.total}`
           : undefined
       "
     />
@@ -338,38 +338,38 @@ async function exportFailed(): Promise<void> {
     <template v-if="result?.messages.length">
       <a-divider style="margin: 14px 0 10px" />
       <div class="log-head">
-        <span class="section-title">导入日志</span>
+        <span class="section-title">Import log</span>
         <!-- 复制的是全部日志，不只是界面上截断显示的那 200 条 -->
         <a-button type="text" size="small" @click="copyLog">
           <template #icon><CopyOutlined /></template>
-          复制全部
+          Copy log
         </a-button>
       </div>
       <div class="token-box mono" style="max-height: 160px">
         <div v-for="(line, i) in visibleMessages" :key="i">{{ line }}</div>
         <div v-if="hiddenMessageCount" class="muted">
-          … 另有 {{ hiddenMessageCount }} 条未显示（避免一次渲染过多内容）
+          {{ hiddenMessageCount }} more entries. Copy the log to read them.
         </div>
       </div>
     </template>
 
     <div class="footer-bar">
       <a-space :size="8" wrap>
-        <a-button :disabled="importing" @click="close">关闭</a-button>
+        <a-button :disabled="importing" @click="close">Close</a-button>
         <a-dropdown v-if="failedItems.length" :disabled="importing || exporting">
           <a-button :loading="importing || exporting">
-            操作失败项（{{ failedItems.length }}）
+            Failed items ({{ failedItems.length }})
             <DownOutlined />
           </a-button>
           <template #overlay>
             <a-menu>
               <a-menu-item key="retry" @click="retryFailed">
                 <RedoOutlined />
-                重试失败
+                Retry failed items
               </a-menu-item>
               <a-menu-item key="export" @click="exportFailed">
                 <ExportOutlined />
-                导出失败 JSON
+                Export failed items as JSON
               </a-menu-item>
             </a-menu>
           </template>
@@ -382,7 +382,7 @@ async function exportFailed(): Promise<void> {
         @click="submit"
       >
         <template #icon><ImportOutlined /></template>
-        开始导入{{ usable.length ? `（${usable.length} 个文件）` : '' }}
+        Import{{ usable.length ? ` (${usable.length} files)` : '' }}
       </a-button>
     </div>
   </a-modal>

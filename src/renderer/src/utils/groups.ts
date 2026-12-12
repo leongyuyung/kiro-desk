@@ -10,7 +10,7 @@ import { groupIdsOf, isTrashed, type Groupable, type Trashable } from '@shared/i
 export const UNGROUPED = '__none__'
 
 /** 分组名称为空时的提示，新建与改名共用 */
-export const EMPTY_GROUP_NAME = '分组名称不能为空'
+export const EMPTY_GROUP_NAME = 'Enter a group name'
 
 /** 新建分组时的同名分组：同名直接复用已有的那个，避免建出一堆重名分组 */
 export function findGroupByName(
@@ -30,11 +30,11 @@ export function renameGroupError(
   label: string
 ): string | null {
   if (!label) return EMPTY_GROUP_NAME
-  if (groups.some((group) => group.id !== id && group.name === label)) return `分组「${label}」已存在`
+  if (groups.some((group) => group.id !== id && group.name === label)) return `Group "${label}" already exists`
   return null
 }
 
-/** 按 order 升序排好的分组列表；order 缺失时按 0 处理 */
+/** 按 order Ascending排好的分组列表；order 缺失时按 0 处理 */
 export function sortGroups(groups: AccountGroup[] | undefined): AccountGroup[] {
   return [...(groups ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
 }
@@ -43,7 +43,7 @@ export function sortGroups(groups: AccountGroup[] | undefined): AccountGroup[] {
  * 统计各分组下的条目数，外加「未分组」一项，用于面板上的计数。
  * 一个条目属于多个分组时，每个分组各计一次；
  * 分组都已被删除的条目计入未分组，避免残留 id 让计数对不上。
- * 回收站里的条目不计入（它们不出现在正常列表里）。
+ * 回收站里的条目不计入（它们不出现在Healthy列表里）。
  */
 export function countByGroup<T extends Groupable & Trashable>(
   items: T[],

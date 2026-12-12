@@ -8,49 +8,49 @@ const router = createRouter({
       path: '/home',
       name: 'home',
       component: () => import('@/views/HomeView.vue'),
-      meta: { title: '主页' }
+      meta: { title: 'Overview' }
     },
     {
       path: '/accounts',
       name: 'accounts',
       component: () => import('@/views/AccountsView.vue'),
-      meta: { title: '账户管理' }
+      meta: { title: 'Accounts' }
     },
     {
       path: '/keys',
       name: 'keys',
       component: () => import('@/views/KeysView.vue'),
-      meta: { title: 'API Key 管理' }
+      meta: { title: 'API keys' }
     },
     {
       path: '/proxy',
       name: 'proxy',
       component: () => import('@/views/ProxyView.vue'),
-      meta: { title: '本地反代' }
+      meta: { title: 'Local proxy' }
     },
     {
       path: '/tools',
       name: 'tools',
       component: () => import('@/views/ToolsView.vue'),
-      meta: { title: '常用工具' }
+      meta: { title: 'Tools' }
     },
     {
       path: '/logs',
       name: 'logs',
       component: () => import('@/views/LogsView.vue'),
-      meta: { title: '系统日志' }
+      meta: { title: 'Logs' }
     },
     {
       path: '/settings',
       name: 'settings',
       component: () => import('@/views/SettingsView.vue'),
-      meta: { title: '设置' }
+      meta: { title: 'Settings' }
     },
     {
       path: '/about',
       name: 'about',
       component: () => import('@/views/AboutView.vue'),
-      meta: { title: '关于' }
+      meta: { title: 'About' }
     }
   ]
 })

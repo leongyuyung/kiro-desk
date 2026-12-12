@@ -1,0 +1,17 @@
+Anybody, by Tyler Finck / The Anybody Project Authors.
+
+The original unmodified variable font is used for navigation, section titles,
+light-mode credit numerals and both themes' credit captions. Its width axis
+supplies the narrow and expanded styles. The font remains under
+the SIL Open Font License 1.1; a full copy is in Anybody-OFL.txt.
+
+Official specimen
+https://fonts.google.com/specimen/Anybody
+
+Official source
+https://github.com/Etcetera-Type-Co/Anybody
+https://raw.githubusercontent.com/google/fonts/main/ofl/anybody/Anybody%5Bwdth%2Cwght%5D.ttf
+https://raw.githubusercontent.com/google/fonts/main/ofl/anybody/OFL.txt
+
+This is the approved GTA VI-inspired alternative, not Rockstar's proprietary
+GTAArtDeco font. No Rockstar font is bundled or remotely loaded by the app.

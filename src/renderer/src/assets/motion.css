@@ -1,0 +1,61 @@
+:root {
+  --desk-motion-fast: 100ms;
+  --desk-motion-pane: 130ms;
+  --desk-motion-page: 170ms;
+  --desk-motion-indicator: 190ms;
+  --desk-motion-ease: cubic-bezier(.2, .75, .25, 1);
+}
+
+/* Fade the incoming route in place. The router and virtual grids stay synchronous. */
+@keyframes desk-page-reveal {
+  from { opacity: .74; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-content > :first-child {
+    animation: desk-page-reveal var(--desk-motion-page) var(--desk-motion-ease);
+  }
+
+  .desk-nav-item,
+  .desk-sidebar-footer button,
+  .topnav-action,
+  .app-topnav .topnav-menu .ant-menu-item,
+  .app-topnav .topnav-menu .ant-menu-item::after,
+  .desk-pane-nav button,
+  .credential-text-control.ant-btn {
+    transition:
+      color var(--desk-motion-fast) ease-out,
+      background-color var(--desk-motion-fast) ease-out,
+      border-color var(--desk-motion-fast) ease-out;
+  }
+
+  .desk-nav-item::before {
+    transition:
+      opacity var(--desk-motion-fast) ease-out,
+      transform var(--desk-motion-page) var(--desk-motion-ease);
+  }
+
+  .desk-pane-nav button::after {
+    transition:
+      opacity var(--desk-motion-fast) ease-out,
+      transform var(--desk-motion-indicator) var(--desk-motion-ease);
+  }
+
+  /* v-show restores display when a tab changes. Gate the starting style on
+     tab focus so the initial pane doesn't fade twice during route entry. */
+  .desk-pane-nav ~ .pane-content {
+    transition: opacity var(--desk-motion-pane) var(--desk-motion-ease);
+  }
+  @starting-style {
+    .desk-pane-nav:focus-within ~ .pane-content { opacity: .76; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell .app-sidebar,
+  .app-topnav .topnav-menu .ant-menu-item,
+  .app-topnav .topnav-menu .ant-menu-item::after,
+  .credential-text-control.ant-btn {
+    transition: none;
+  }
+}

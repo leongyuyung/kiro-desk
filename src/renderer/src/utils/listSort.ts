@@ -3,10 +3,10 @@ import { ref, watch, type Ref } from 'vue'
 /**
  * 账号与 API Key 列表共用的排序。
  *
- * 排序项是「字段 + 方向」。菜单按字段分二级：一级是字段，点它直接按降序排；
- * 展开后的二级里可改选降序或升序（见 SortMenu）。
- * 缺值（没同步过的用量、没有重置时间的免费档等）不论升降序都排在最后，
- * 否则升序时一排空值顶在最前面，真正想看的反而被挤到下面。
+ * 排序项是「字段 + 方向」。菜单按字段分二级：一级是字段，点它直接按Descending排；
+ * 展开后的二级里可改选Descending或Ascending（见 SortMenu）。
+ * 缺值（没同步过的用量、没有重置时间的免费档等）不论升Descending都排在最后，
+ * 否则Ascending时一排空值顶在最前面，真正想看的反而被挤到下面。
  */
 export type SortField =
   | 'createdAt'
@@ -31,18 +31,18 @@ export interface SortFieldOption {
 
 /** 菜单里的字段顺序 */
 export const SORT_FIELDS: SortFieldOption[] = [
-  { field: 'createdAt', label: '添加时间' },
-  { field: 'email', label: '邮箱字母' },
-  { field: 'usage', label: '用量占比' },
-  { field: 'usedCredits', label: '使用积分' },
-  { field: 'remainingCredits', label: '剩余积分' },
-  { field: 'recent30', label: '近半小时积分用量' },
-  { field: 'recent60', label: '近1小时积分用量' },
-  { field: 'reset', label: '剩余重置天数' },
-  { field: 'token', label: 'Token 有效期' }
+  { field: 'createdAt', label: 'Date added' },
+  { field: 'email', label: 'Email' },
+  { field: 'usage', label: 'Usage' },
+  { field: 'usedCredits', label: 'Credits used' },
+  { field: 'remainingCredits', label: 'Credits remaining' },
+  { field: 'recent30', label: 'Usage in the last 30 minutes' },
+  { field: 'recent60', label: 'Usage in the last hour' },
+  { field: 'reset', label: 'Days until reset' },
+  { field: 'token', label: 'Token expiry' }
 ]
 
-export const DIR_LABELS: Record<SortDir, string> = { desc: '降序', asc: '升序' }
+export const DIR_LABELS: Record<SortDir, string> = { desc: 'Descending', asc: 'Ascending' }
 
 export const DEFAULT_SORT: SortKey = 'createdAt:desc'
 
@@ -50,7 +50,7 @@ export function parseSortKey(key: SortKey): [SortField, SortDir] {
   return key.split(':') as [SortField, SortDir]
 }
 
-/** 按钮上显示的文字，如「用量占比降序」 */
+/** 按钮上显示的文字，如「UsageDescending」 */
 export function sortLabelOf(fields: SortFieldOption[], key: SortKey): string {
   const [field, dir] = parseSortKey(key)
   const label = fields.find((f) => f.field === field)?.label ?? fields[0].label
@@ -62,7 +62,7 @@ type SortGetter<T> = (item: T, field: SortField) => number | string | undefined
 
 /**
  * 按排序项比较两条记录。缺值固定排最后；邮箱按本地化字母序、不分大小写。
- * 相等时按添加时间降序兜底，保证顺序稳定、刷新后不乱跳。
+ * 相等时按Date addedDescending兜底，保证顺序稳定、刷新后不乱跳。
  */
 export function compareBy<T>(
   key: SortKey,

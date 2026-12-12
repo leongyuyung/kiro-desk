@@ -29,48 +29,97 @@ const emit = defineEmits<{ 'update:value': [string]; 'update:scope': [string] }>
 const settingsStore = useSettingsStore()
 
 const placeholder = computed(
-  () => props.options.find((item) => item.value === props.scope)?.placeholder ?? '搜索'
+  () => props.options.find((item) => item.value === props.scope)?.placeholder ?? 'Search'
+)
+
+const fieldOptions = computed(() =>
+  props.options.map((option) => ({
+    ...option,
+    label: option.value === 'all' ? 'All fields' : option.label
+  }))
 )
 </script>
 
 <template>
-  <!-- size 显式给：a-space-compact 会覆盖组内控件尺寸，见 settings 的 compactSize -->
-  <a-space-compact :size="settingsStore.compactSize" class="search-group">
-    <a-select
-      :value="props.scope"
-      :options="props.options"
-      class="scope-select"
-      @update:value="(v: string) => emit('update:scope', v)"
-    />
+  <div class="search-group">
     <a-input
       :value="props.value"
+      :size="settingsStore.compactSize"
       allow-clear
       :placeholder="placeholder"
+      :aria-label="placeholder"
       class="search-input"
       @update:value="(v: string) => emit('update:value', v ?? '')"
     >
       <template #prefix><SearchOutlined /></template>
     </a-input>
-  </a-space-compact>
+    <a-select
+      :value="props.scope"
+      :size="settingsStore.compactSize"
+      :options="fieldOptions"
+      :virtual="false"
+      aria-label="Search field"
+      class="scope-select"
+      @update:value="(v: string) => emit('update:scope', v)"
+    />
+  </div>
 </template>
 
 <style scoped>
-/* 整组占据原先搜索框的位置：范围选择定宽，剩下的宽度全给输入框 */
 .search-group {
   display: flex;
-  flex: 0 1 auto;
+  align-items: center;
+  flex: 1 1 300px;
   width: 100%;
-  max-width: 580px;
   min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--desk-line);
+  border-radius: 6px;
+  background: var(--desk-canvas);
+  transition: border-color .15s ease;
 }
 
-.scope-select {
-  flex: 0 0 auto;
-  width: 112px;
+.search-group:hover { border-color: var(--desk-secondary); }
+.search-group:focus-within { border-color: var(--desk-accent); }
+
+.search-group .search-input {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  padding-inline: 10px 6px;
+  background: transparent;
+  box-shadow: none;
 }
 
-.search-input {
-  flex: 1 1 auto;
-  min-width: 0;
+.search-input :deep(.ant-input) { background: transparent; }
+.search-input :deep(.ant-input-prefix) { color: var(--desk-muted); }
+
+.search-group .scope-select {
+  flex: 0 0 104px;
+  width: 104px;
+  border-inline-start: 1px solid var(--desk-line);
+}
+
+.scope-select :deep(.ant-select-selector) {
+  min-height: 24px;
+  height: 24px;
+  padding-inline: 10px 20px;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--desk-secondary);
+  font-size: 12px;
+}
+
+.scope-select :deep(.ant-select-selection-item) { line-height: 22px; }
+.scope-select :deep(.ant-select-arrow) { inset-inline-end: 9px; font-size: 9px; }
+
+@container credential-browser (max-width: 720px) {
+  .search-group .scope-select { flex-basis: 92px; width: 92px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-group { transition: none; }
 }
 </style>

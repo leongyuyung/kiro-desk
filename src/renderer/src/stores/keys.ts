@@ -93,7 +93,7 @@ export const useKeysStore = defineStore('keys', () => {
     const target = [...new Set(ids.filter(Boolean))]
     if (!target.length) return null
     const res = await window.api.setKeysTrashed(target, trashed)
-    return applyData(res, trashed ? '放入回收站失败' : '移出回收站失败')
+    return applyData(res, trashed ? 'Could not move to trash' : 'Could not restore from trash')
   }
 
   let statusRevision = 0
@@ -164,7 +164,7 @@ export const useKeysStore = defineStore('keys', () => {
   }
 
   async function add(key: string, note?: string, region?: string): Promise<string | null> {
-    return applyData(await window.api.addKey(key, note, region), '添加失败')
+    return applyData(await window.api.addKey(key, note, region), 'Could not add')
   }
 
   async function importText(
@@ -177,13 +177,13 @@ export const useKeysStore = defineStore('keys', () => {
     invalid?: number
   }> {
     const res = await window.api.importKeys(text, region)
-    if (!res.success || !res.data) return { error: res.error || '导入失败' }
+    if (!res.success || !res.data) return { error: res.error || 'Import failed' }
     replace(res.data.data)
     return res.data
   }
 
   async function update(id: string, note: string): Promise<string | null> {
-    return applyData(await window.api.updateKey(id, note), '保存失败')
+    return applyData(await window.api.updateKey(id, note), 'Save failed')
   }
 
   /**
@@ -192,7 +192,7 @@ export const useKeysStore = defineStore('keys', () => {
    */
   async function setRegion(id: string, region: string): Promise<string | null> {
     const res = await window.api.setKeyRegion(id, region)
-    if (!res.success || !res.data) return res.error || '修改区域失败'
+    if (!res.success || !res.data) return res.error || 'Could not change region'
     replace(res.data.data)
     applyStatus(res.data.status)
     await sync(id)
@@ -202,7 +202,7 @@ export const useKeysStore = defineStore('keys', () => {
   async function remove(id: string): Promise<string | null> {
     // 删除前记下完整 Key 写进日志，删完就查不到了；日志不做隐私打码
     const key = data.value.keys.find((entry) => entry.id === id)?.key
-    const error = applyData(await window.api.deleteKey(id), '删除失败')
+    const error = applyData(await window.api.deleteKey(id), 'Delete failed')
     if (error) return error
     console.warn(`[Key] 已删除 1 个 API Key（${key ?? id}）`)
     const nextStats = { ...gatewayStats.value }
@@ -227,7 +227,7 @@ export const useKeysStore = defineStore('keys', () => {
     const changed = data.value.keys.filter(
       (entry) => target.has(entry.id) && entry.note !== value
     ).length
-    const error = applyData(await window.api.setKeysNote([...target], note), '设置备注失败')
+    const error = applyData(await window.api.setKeysNote([...target], note), 'Could not set note')
     return error ? { error } : { changed }
   }
 
@@ -254,7 +254,7 @@ export const useKeysStore = defineStore('keys', () => {
   const groupCounts = computed(() => countByGroup(data.value.keys, groups.value))
 
   async function commitGroups(next: AccountGroup[]): Promise<string | null> {
-    return applyData(await window.api.setKeyGroups(toPlain(next)), '保存分组失败')
+    return applyData(await window.api.setKeyGroups(toPlain(next)), 'Could not save groups')
   }
 
   /** 新建分组；同名直接复用已有的那个，避免建出一堆重名分组 */
@@ -299,13 +299,13 @@ export const useKeysStore = defineStore('keys', () => {
     const changed = data.value.keys.filter(
       (entry) => target.has(entry.id) && !sameGroupIds(validGroupIdsOf(entry, exists), wanted)
     ).length
-    const error = applyData(await window.api.setKeysGroup([...target], toPlain(wanted)), '设置分组失败')
+    const error = applyData(await window.api.setKeysGroup([...target], toPlain(wanted)), 'Could not set groups')
     return error ? { error } : { changed }
   }
 
   async function select(id: string): Promise<string | null> {
     const res = await window.api.selectKey(id)
-    if (!res.success || !res.data) return res.error || '切换失败'
+    if (!res.success || !res.data) return res.error || 'Switch failed'
     replace(res.data.data)
     applyStatus(res.data.status)
     return null
@@ -313,7 +313,7 @@ export const useKeysStore = defineStore('keys', () => {
 
   async function listModels(id: string): Promise<{ error?: string; data?: KeyModelInfo[] }> {
     const res = await window.api.listKeyModels(id)
-    return res.success && res.data ? { data: res.data } : { error: res.error || '模型列表获取失败' }
+    return res.success && res.data ? { data: res.data } : { error: res.error || 'Could not fetch models' }
   }
 
   async function sync(id: string): Promise<string | null> {
@@ -322,7 +322,7 @@ export const useKeysStore = defineStore('keys', () => {
       // 主进程失败时仍会保存 lastError；重新载入以保留旧额度并展示错误。
       const latest = await window.api.loadKeys()
       if (latest.success && latest.data) replace(latest.data)
-      return res.error || '同步失败'
+      return res.error || 'Sync failed'
     }
     replace(res.data)
     return null
@@ -432,7 +432,7 @@ export const useKeysStore = defineStore('keys', () => {
             const res = await window.api.syncKeyEntry(id)
             const outcome = res.success && res.data ? res.data : { ok: false, error: res.error }
             if (res.data?.entry) patchEntry(res.data.entry)
-            const error = outcome.error || '同步失败'
+            const error = outcome.error || 'Sync failed'
             outcome.ok ? success++ : failed++
             recorder.record(id, label, { usage: outcome.ok ? { ok: true } : { ok: false, error } })
           } catch (e) {
@@ -469,7 +469,7 @@ export const useKeysStore = defineStore('keys', () => {
    * 自动刷新、导入后同步走这里。
    */
   async function syncAll(trigger: RefreshTaskTrigger = 'manual'): Promise<KeyBatchResult> {
-    if (syncRunning.value) return { error: 'API Key 用量正在同步，请稍候' }
+    if (syncRunning.value) return { error: 'API key usage is syncing; please wait' }
     const candidates = liveKeys.value.filter((entry) => !shouldSkipKeyUsageRefresh(entry))
     const skipped = liveKeys.value.length - candidates.length
     const result = await runKeyBatch(oldestCheckedFirst(candidates), trigger)
@@ -478,7 +478,7 @@ export const useKeysStore = defineStore('keys', () => {
 
   /** 手动刷新指定的 Key（按传入顺序），逐个完成时更新页头进度 */
   async function syncMany(ids: string[]): Promise<KeyBatchResult> {
-    if (syncRunning.value) return { error: 'API Key 用量正在同步，请稍候' }
+    if (syncRunning.value) return { error: 'API key usage is syncing; please wait' }
     return runKeyBatch(ids, 'manual')
   }
 
@@ -528,10 +528,9 @@ export const useKeysStore = defineStore('keys', () => {
 
   async function resetStats(keyId?: string): Promise<void> {
     const res = await window.api.resetKeyGatewayStats(keyId)
-    if (res.success && res.data) {
-      gatewayStats.value = res.data
-      lastStatsText = ''
-    }
+    if (!res.success || !res.data) throw new Error('Could not clear gateway statistics')
+    gatewayStats.value = res.data
+    lastStatsText = ''
   }
 
   function startStatsPolling(): void {
@@ -551,7 +550,7 @@ export const useKeysStore = defineStore('keys', () => {
     conflict?: KeyGatewayConflict | null
   }> {
     const res = await window.api.inspectKeyGatewayConflict()
-    if (!res.success) return { error: res.error || '接管状态检测失败' }
+    if (!res.success) return { error: res.error || 'Could not check gateway status' }
     return { conflict: res.data ?? null }
   }
 
@@ -561,7 +560,7 @@ export const useKeysStore = defineStore('keys', () => {
       const res = enabled
         ? await window.api.enableKeyGateway(keyId, force)
         : await window.api.disableKeyGateway()
-      if (!res.success || !res.data) return res.error || '操作失败'
+      if (!res.success || !res.data) return res.error || 'Operation failed'
       applyStatus(res.data)
       return null
     } finally {
@@ -571,7 +570,7 @@ export const useKeysStore = defineStore('keys', () => {
 
   async function configure(krs: number, cps: number): Promise<string | null> {
     const res = await window.api.configureKeyGateway({ ports: { krs, cps } })
-    if (!res.success || !res.data) return res.error || '保存配置失败'
+    if (!res.success || !res.data) return res.error || 'Could not save settings'
     replace(res.data.data)
     applyStatus(res.data.status)
     return null
@@ -581,11 +580,11 @@ export const useKeysStore = defineStore('keys', () => {
     detecting.value = true
     try {
       const res = await window.api.getKeyGatewayStatus()
-      if (!res.success || !res.data) return res.error || '检测失败'
+      if (!res.success || !res.data) return res.error || 'Check failed'
       applyStatus(res.data)
       return null
     } catch (error) {
-      return error instanceof Error ? error.message : '检测失败'
+      return error instanceof Error ? error.message : 'Check failed'
     } finally {
       detecting.value = false
     }

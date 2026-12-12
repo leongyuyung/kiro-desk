@@ -43,6 +43,7 @@ import {
 } from './onlineLogin'
 import { isHttpUrl, openUrl } from './browser'
 import { detectKiroCapability } from './kiroCapability'
+import { getModelRetryStatus, setModelRetry } from './kiroModelRetry'
 import { setGatewayRetryPolicy } from './keyGateway'
 import { getGatewayStats, resetGatewayStats } from './gatewayStats'
 import { getPoints } from './gatewayHistory'
@@ -768,10 +769,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     ok(await downloadUpdate(String(version ?? '')))
   )
   handle('app:update-cancel', async () => ok(await cancelUpdate()))
-  handle('app:update-install', async () => ok(await installUpdate()))
+  handle('app:update-install', async (_e, version: string) => ok(await installUpdate(version)))
 
   // ============ 常用工具：Kiro Agent 权限 ============
   handle('tools:shell-approve-status', async () => ok(await getShellAutoApproveStatus()))
+  handle('tools:model-retry-status', async () => ok(await getModelRetryStatus()))
+  handle('tools:model-retry-set', async (_e, enabled: boolean, maxRetries: number) =>
+    ok(await setModelRetry(enabled, maxRetries))
+  )
   handle('tools:shell-approve-enable', async () => ok(await enableShellAutoApprove()))
   handle('tools:shell-approve-disable', async () => ok(await disableShellAutoApprove()))
 

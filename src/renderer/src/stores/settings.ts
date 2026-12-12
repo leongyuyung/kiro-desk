@@ -24,13 +24,21 @@ export const useSettingsStore = defineStore('settings', () => {
     settings.value.themeMode === 'auto' ? systemDark.value : settings.value.themeMode === 'dark'
   )
 
-  const primaryColor = computed(() => settings.value.primaryColor)
+  // Keep the Ant Design palette and custom controls aligned with the Desk accent.
+  // Legacy primaryColor values stay in settings for backwards compatibility.
+  const primaryColor = computed(() => (isDark.value ? '#bda5ff' : '#6843aa'))
 
   const themeConfig = computed(() => ({
     algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
       colorPrimary: primaryColor.value,
-      borderRadius: 8
+      colorLink: primaryColor.value,
+      colorLinkHover: isDark.value ? '#dacaff' : '#8658c1',
+      colorLinkActive: isDark.value ? '#a78be8' : '#53328f',
+      borderRadius: 6,
+      colorBgBase: isDark.value ? '#19181e' : '#ffffff',
+      colorBgContainer: isDark.value ? '#19181e' : '#ffffff',
+      colorTextBase: isDark.value ? '#f2eff6' : '#29262f'
     }
   }))
 
@@ -69,7 +77,7 @@ export const useSettingsStore = defineStore('settings', () => {
     root.style.setProperty('--kal-primary', primaryColor.value)
   }
 
-  watch(() => [isDark.value, primaryColor.value], applyTheme)
+  watch(isDark, applyTheme)
 
   async function load(): Promise<void> {
     const [settingsRes, infoRes] = await Promise.all([

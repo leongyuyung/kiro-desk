@@ -831,7 +831,6 @@ interface HandleContext {
   res: http.ServerResponse
   signal: AbortSignal
   /** 这次请求用的是哪个 Key；关掉校验且没带 Key 时为空，不计入任何 Key */
-  keyId?: string
   keyName?: string
   keyValue?: string
 }
@@ -947,8 +946,8 @@ async function handleServerSearch(ctx: HandleContext, query: string): Promise<vo
     })
   }
 
-  if (ctx.keyId) {
-    recordKeyUsage(ctx.keyId, {
+  if (ctx.keyValue) {
+    recordKeyUsage(ctx.keyValue, {
       at: Date.now(),
       model: 'web_search',
       protocol: 'anthropic',
@@ -1081,8 +1080,8 @@ async function handleChat(ctx: HandleContext): Promise<void> {
 
   /** 记到 Key 名下；成功失败都记，失败的积分和输出自然是 0 */
   const recordKey = (ok: boolean, credits: number): void => {
-    if (!ctx.keyId) return
-    recordKeyUsage(ctx.keyId, {
+    if (!ctx.keyValue) return
+    recordKeyUsage(ctx.keyValue, {
       at: Date.now(),
       model: mapped.modelId,
       protocol,
@@ -1678,7 +1677,6 @@ const listener: http.RequestListener = (req, res) => {
         request,
         res,
         signal: controller.signal,
-        keyId: auth.keyId,
         keyName: auth.keyName,
         keyValue: auth.keyValue
       })

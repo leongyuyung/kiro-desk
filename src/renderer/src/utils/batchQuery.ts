@@ -42,7 +42,7 @@ export function notifyBatchQueryResult(
   // 0 个关键字是清空批量查询，不需要结果提示
   if (!count) return
   const { hits, missing } = result
-  const text = `批量查询 ${count} 个关键字：${hits} 个有结果${missing.length ? `，${missing.length} 个未找到` : ''}`
+  const text = `${hits} of ${count} keywords matched${missing.length ? `; ${missing.length} not found` : ''}`
   missing.length ? message.warning(text) : message.success(text)
 }
 
@@ -56,7 +56,7 @@ export interface BatchQueryResult {
 }
 
 /**
- * 对一批条目跑批量查询。items 应当只包含当前所在的一边（正常列表或回收站），
+ * 对一批条目跑批量查询。items 应当只包含当前所在的一边（Healthy列表或回收站），
  * 不要先套其它筛选：「未找到」的意思是这里根本没有，而不是被筛选挡住了。
  *
  * textOf 返回该条目可被搜索的小写文本（调用方自行缓存）。

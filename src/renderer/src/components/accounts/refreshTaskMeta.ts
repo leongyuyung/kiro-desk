@@ -2,16 +2,16 @@
 import type { RefreshTaskKind, RefreshTaskStatus } from '@shared/types'
 
 export const REFRESH_KIND_TEXT: Record<RefreshTaskKind, string> = {
-  key: '刷新密钥',
-  usage: '刷新用量与积分',
-  both: '刷新密钥与用量积分',
-  apikey: '刷新 API Key 用量与积分'
+  key: 'Refresh credentials',
+  usage: 'Refresh usage and credits',
+  both: 'Refresh credentials, usage, and credits',
+  apikey: 'Refresh API key usage and credits'
 }
 
 export const REFRESH_STATUS_META: Record<RefreshTaskStatus, { text: string; color: string }> = {
-  running: { text: '进行中', color: 'processing' },
-  done: { text: '已完成', color: 'success' },
-  aborted: { text: '已中止', color: 'warning' }
+  running: { text: 'Running', color: 'processing' },
+  done: { text: 'Completed', color: 'success' },
+  aborted: { text: 'Stopped', color: 'warning' }
 }
 
 /**

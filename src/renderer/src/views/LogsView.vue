@@ -25,11 +25,11 @@ const ROW_HEIGHT = 22
 const REFRESH_THROTTLE_MS = 700
 
 const TIME_RANGES = [
-  { value: 0, label: '全部时间' },
-  { value: 5 * 60_000, label: '最近 5 分钟' },
-  { value: 60 * 60_000, label: '最近 1 小时' },
-  { value: 6 * 60 * 60_000, label: '最近 6 小时' },
-  { value: 24 * 60 * 60_000, label: '最近 24 小时' }
+  { value: 0, label: 'All time' },
+  { value: 5 * 60_000, label: 'Last 5 minutes' },
+  { value: 60 * 60_000, label: 'Last hour' },
+  { value: 6 * 60 * 60_000, label: 'Last 6 hours' },
+  { value: 24 * 60 * 60_000, label: 'Last 24 hours' }
 ]
 
 const LIMITS = [500, 1000, 5000, 20000]
@@ -82,8 +82,8 @@ function backToBottom(): void {
 }
 
 const followTip = computed(() => {
-  if (!autoFollow.value) return '已关闭自动跟随，点击开启'
-  return awayFromBottom.value ? '自动跟随已开启，向上翻看时暂停' : '自动跟随最新日志'
+  if (!autoFollow.value) return 'Auto-follow off; click to enable'
+  return awayFromBottom.value ? 'Auto-follow pauses while viewing history' : 'Follow latest logs'
 })
 
 /** 手动开启跟随时顺带回到底部，否则开了却还停在上面会让人困惑 */
@@ -93,7 +93,7 @@ function toggleFollow(): void {
 }
 
 const categoryOptions = computed(() => [
-  { value: '', label: '全部分类' },
+  { value: '', label: 'All categories' },
   ...categories.value.map((c) => ({ value: c, label: c }))
 ])
 
@@ -117,7 +117,7 @@ async function refresh(keepPosition = false): Promise<void> {
   loading.value = true
   try {
     const res = await window.api.queryLogs(buildQuery())
-    if (!res.success || !res.data) return void message.error(res.error || '读取日志失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Could not read logs')
     entries.value = res.data.entries
     matched.value = res.data.matched
     total.value = res.data.total
@@ -150,11 +150,11 @@ function clearLevels(): void {
 
 async function download(): Promise<void> {
   const res = await window.api.exportLogs(buildQuery({ limit: undefined }))
-  if (!res.success || !res.data) return void message.error(res.error || '导出失败')
-  if (!res.data.content) return void message.info('当前筛选没有日志可导出')
+  if (!res.success || !res.data) return void message.error(res.error || 'Export failed')
+  if (!res.data.content) return void message.info('No logs match the current filters')
   const saved = await window.api.exportToFile(res.data.content, `kiro-logs-${exportStamp()}.log`)
-  if (!saved.success) return void message.error(saved.error || '保存失败')
-  if (saved.data?.saved) message.success('日志已导出')
+  if (!saved.success) return void message.error(saved.error || 'Save failed')
+  if (saved.data?.saved) message.success('Logs exported')
 }
 
 /** 模板里访问不到 window，单独包一层 */
@@ -164,14 +164,14 @@ function openLogDir(): void {
 
 function clearAll(): void {
   confirmDanger({
-    title: '清空系统日志',
-    content: '会同时删除磁盘上已归档的日志分片，操作不可撤销。',
-    okText: '清空',
+    title: 'Clear system logs',
+    content: 'Archived log files will also be deleted. This cannot be undone.',
+    okText: 'Clear',
     onOk: async () => {
       const res = await window.api.clearLogs()
-      if (!res.success) return void message.error(res.error || '清空失败')
+      if (!res.success) return void message.error(res.error || 'Could not clear logs')
       await refresh()
-      message.success('日志已清空')
+      message.success('Logs cleared')
     }
   })
 }
@@ -205,7 +205,7 @@ onUnmounted(() => {
       <a-input
         v-model:value="keyword"
         allow-clear
-        placeholder="按消息、分类搜索…"
+        placeholder="Search messages or categories…"
         class="search-input"
       >
         <template #prefix><SearchOutlined /></template>
@@ -229,12 +229,12 @@ onUnmounted(() => {
         v-model:value="limit"
         style="width: 110px"
         :get-popup-container="bodyPopupContainer"
-        :options="LIMITS.map((n) => ({ value: n, label: n >= 1000 ? `${n / 1000}K 行` : `${n} 行` }))"
+        :options="LIMITS.map((n) => ({ value: n, label: n >= 1000 ? `${n / 1000}K lines` : `${n} lines` }))"
       />
 
       <div class="level-chips">
         <button class="chip" :class="{ on: levels.length === 0 }" @click="clearLevels">
-          全部 {{ total }}
+          All {{ total }}
         </button>
         <button
           v-for="level in LOG_LEVELS"
@@ -258,22 +258,22 @@ onUnmounted(() => {
             <template #icon><VerticalAlignBottomOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="刷新">
+        <a-tooltip title="Refresh">
           <a-button :loading="loading" @click="refresh()">
             <template #icon><SyncOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="下载当前筛选结果">
+        <a-tooltip title="Download filtered results">
           <a-button @click="download">
             <template #icon><DownloadOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="打开日志目录">
+        <a-tooltip title="Open log folder">
           <a-button @click="openLogDir">
             <template #icon><FolderOpenOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-tooltip title="清空日志">
+        <a-tooltip title="Clear logs">
           <a-button danger @click="clearAll">
             <template #icon><ClearOutlined /></template>
           </a-button>
@@ -282,8 +282,8 @@ onUnmounted(() => {
     </div>
 
     <div class="logs-meta muted">
-      命中 {{ matched }} 条，显示最新 {{ entries.length }} 条
-      <template v-if="matched > entries.length">（可调整右上角行数上限）</template>
+      {{ matched }} matches; showing the latest {{ entries.length }}
+      <template v-if="matched > entries.length">(adjust the limit above)</template>
     </div>
 
     <div class="logs-body">
@@ -306,7 +306,7 @@ onUnmounted(() => {
       </VirtualList>
 
       <div v-if="!entries.length" class="logs-empty muted">
-        {{ total ? '当前筛选没有匹配的日志' : '暂时还没有日志' }}
+        {{ total ? 'No logs match the current filters' : 'No logs yet' }}
       </div>
 
       <!-- 向上翻看时才出现：提示已暂停跟随，点一下回到最新 -->
@@ -318,7 +318,7 @@ onUnmounted(() => {
           @click="backToBottom"
         >
           <VerticalAlignBottomOutlined class="bb-icon" />
-          <span class="bb-text">回到最新</span>
+          <span class="bb-text">Back to latest</span>
         </button>
       </Transition>
     </div>

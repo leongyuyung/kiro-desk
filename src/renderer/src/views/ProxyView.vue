@@ -1,21 +1,8 @@
 <script setup lang="ts">
+import DeskPaneNav from '@/components/tools/DeskPaneNav.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import {
-  ClearOutlined,
-  CloudServerOutlined,
-  CopyOutlined,
-  DeleteOutlined,
-  DownOutlined,
-  ExclamationCircleFilled,
-  GlobalOutlined,
-  PlayCircleOutlined,
-  PoweroffOutlined,
-  ReloadOutlined,
-  RollbackOutlined,
-  ThunderboltOutlined,
-  UpOutlined
-} from '@ant-design/icons-vue'
+import { ExclamationCircleFilled } from '@ant-design/icons-vue'
 import { useProxyStore } from '@/stores/proxy'
 import { useAccountsStore } from '@/stores/accounts'
 import { useSettingsStore } from '@/stores/settings'
@@ -26,7 +13,6 @@ import { usePrivacy } from '@/composables/usePrivacy'
 import { formatCheckedAt, formatCredits, formatLogTime, maskEmail } from '@/utils/format'
 import { withDefaultEffort, type CascaderModel } from '@/utils/models'
 import ModelCascader from '@/components/common/ModelCascader.vue'
-import ClientIcon from '@/components/proxy/ClientIcon.vue'
 import PathMenu from '@/components/common/PathMenu.vue'
 import ProxyKeysModal from '@/components/proxy/ProxyKeysModal.vue'
 import ProxyEndpointsModal from '@/components/proxy/ProxyEndpointsModal.vue'
@@ -101,7 +87,7 @@ const cascaderModels = computed<CascaderModel[]>(() => {
   }))
   // 当前选中的模型不在新列表里（换了账号或上游下架）：保留一项，免得选择器显示成空白
   if (!models.some((m) => m.id === config.value.defaultModel)) {
-    models.push({ id: config.value.defaultModel, name: `${config.value.defaultModel}（当前账号不可用）` })
+    models.push({ id: config.value.defaultModel, name: `${config.value.defaultModel} (unavailable for current account)` })
   }
   return models
 })
@@ -161,7 +147,7 @@ const modelSource = computed(() => {
 })
 
 /** 当前来源的叫法，界面文案统一用它 */
-const sourceNoun = computed(() => (config.value.accountSource === 'apiKey' ? 'API Key' : '账号'))
+const sourceNoun = computed(() => (config.value.accountSource === 'apiKey' ? 'API Key' : 'account'))
 
 /** Key 下拉的展示名：绑定邮箱 > 备注 > Key 本身，打码都跟随隐私开关 */
 function keyOptionLabel(entry: { key: string; note?: string; email?: string }): string {
@@ -366,18 +352,18 @@ function openSite(url: string): void {
  */
 /** 一句话说明重启的必要性，不铺开讲原理 */
 const RESTART_HINTS: Record<ProxyClientTarget, string> = {
-  claudeCode: '退出当前会话后重新运行 claude 即可生效。',
-  codex: '退出当前 codex 会话后重新启动即可生效。',
-  codexApp: '配置只在启动时读取，需要完全退出后重新打开。',
-  cursor: '配置只在启动时读取，需要完全退出后重新打开。',
-  claudeApp: '3P 配置只在启动时读取，需要完全退出后重新打开。',
-  vscode: '在 Chat 的模型选择器里选带 Kiro 前缀的模型即可；没出现就重启一下 VS Code。',
-  deepseek: '退出正在运行的 dsh web 后用下面这条命令重新启动即可生效，或直接点下方按钮打开终端运行。',
-  deepseekApp: '桌面版会自动热重载这份配置，一般无需重启；没生效再用下面的按钮重启。',
-  workbuddy: 'WorkBuddy 会自动重新加载，在模型选择器里选带 Kiro 前缀的模型即可；没出现就重启一下。',
-  qoder: '重启 Qoder CN 后，在模型选择器里选带 Kiro 前缀的模型即可；需要已登录且账号允许使用自定义模型。',
-  zcode: 'ZCode 会自动重新加载，在模型选择器的「Kiro Manager Lite」供应商下选模型即可；没出现就重启一下。',
-  kimi: '配置只在启动时读取，重启 Kimi Code 后在模型选择器里选带 Kiro 前缀的模型即可。'
+  claudeCode: 'Exit the session and run claude again.',
+  codex: 'Exit and restart the current codex session.',
+  codexApp: 'Configuration is read at startup; quit and reopen the app.',
+  cursor: 'Configuration is read at startup; quit and reopen the app.',
+  claudeApp: '3P configuration is read at startup; quit and reopen the app.',
+  vscode: 'Select a Kiro model in Chat; restart VS Code if it is missing.',
+  deepseek: 'Exit dsh web and restart it with the command below, or use the terminal button.',
+  deepseekApp: 'The desktop app normally reloads this configuration automatically. Restart below if needed.',
+  workbuddy: 'WorkBuddy reloads automatically. Select a Kiro model; restart if it is missing.',
+  qoder: 'Restart Qoder CN and select a Kiro model. Sign-in and permission to use custom models are required.',
+  zcode: 'ZCode reloads automatically. Select a model under Kiro Manager Lite; restart if needed.',
+  kimi: 'Restart Kimi Code and select a Kiro model.'
 }
 
 // ============ 配置保存 ============
@@ -422,7 +408,7 @@ async function saveListen(): Promise<void> {
   // 清空输入框时 a-input-number 给 null，不能照单全收变成 0
   const raw = listenPort.value
   if (typeof raw !== 'number' || !Number.isFinite(raw)) {
-    return void message.warning('请填写端口')
+    return void message.warning('Enter a port')
   }
   const port = Math.min(65535, Math.max(1024, Math.round(raw)))
   const allowLan = listenHost.value === '0.0.0.0'
@@ -437,7 +423,7 @@ async function saveListen(): Promise<void> {
     if (!ok) return
     listenOpen.value = false
     await store.loadClients()
-    message.success(store.running ? '已保存，服务已按新地址重启' : '已保存')
+    message.success(store.running ? 'Saved; service restarted on the new address' : 'Saved')
   } finally {
     listenSaving.value = false
   }
@@ -465,10 +451,10 @@ async function doRegenerate(): Promise<void> {
   regenerating.value = true
   try {
     const res = await window.api.regenerateProxyDefaultKey()
-    if (!res.success || !res.data) return void message.error(res.error || '生成失败')
+    if (!res.success || !res.data) return void message.error(res.error || 'Generation failed')
     store.config = res.data.config
     store.status = res.data.status
-    message.success('API Key 已重新生成')
+    message.success('API key regenerated')
     // 已写入的客户端里还是旧 Key，卡片状态会变成「未配置」，要刷一下
     await store.loadClients()
   } finally {
@@ -485,11 +471,11 @@ function regenerateKey(): void {
   if (!config.value.apiKey) return void doRegenerate()
   const applied = store.clients.filter((c) => c.applied).map((c) => clientMeta[c.target].name)
   confirmDanger({
-    title: '重新生成 API Key？',
+    title: 'Regenerate API key?',
     content: applied.length
-      ? `旧 Key 会立即失效。${applied.join('、')} 里写的是旧 Key，生成后需要对它们重新「一键写入」。`
-      : '旧 Key 会立即失效，用它连接的客户端需要换成新 Key。',
-    okText: '重新生成',
+      ? `The old key will stop working immediately. Reapply configuration for ${applied.join(', ')} afterwards.`
+      : 'The old key will stop working immediately. Update clients to use the new key.',
+    okText: 'Regenerate',
     onOk: doRegenerate
   })
 }
@@ -568,10 +554,10 @@ const promptTitle = computed(() => {
   const prompt = clientPrompt.value
   if (!prompt) return ''
   const name = clientMeta[prompt.target].name
-  const verb = prompt.action === 'apply' ? '写入' : '还原'
-  if (prompt.stage === 'confirm') return `${verb} ${name} 配置`
-  if (prompt.stage === 'running') return `正在${verb} ${name} 配置`
-  return `${name} 配置${verb}${prompt.stage === 'failed' ? '失败' : '完成'}`
+  const verb = prompt.action === 'apply' ? 'Apply' : 'Restore'
+  if (prompt.stage === 'confirm') return `${verb} ${name} configuration`
+  if (prompt.stage === 'running') return `${verb} ${name} configuration`
+  return `${name} configuration ${verb} ${prompt.stage === 'failed' ? 'failed' : 'complete'}`
 })
 
 /** Cursor 卡片：CCursor 已就绪（已写入过就说明装好了）时不再提示安装耗时 */
@@ -589,55 +575,55 @@ const confirmLines = computed<string[]>(() => {
   const name = clientMeta[prompt.target].name
 
   if (prompt.action === 'restore') {
-    const lines = [`把 ${name} 的配置恢复成写入前的样子，本应用写入的内容将被撤销。`]
+    const lines = [`Restore ${name} to its previous configuration, removing changes made by this app.`]
     if (prompt.target === 'codexApp') {
-      lines.push('桌面版如果开着，会先让它退出，还原完可以在最后一步启回来。')
+      lines.push('The desktop app will close first if running; you can reopen it afterwards.')
     }
     if (prompt.target === 'cursor') {
-      lines.push('移除 Cursor++ 里的 Kiro provider 并关闭 BYOK 模式，Cursor 回到官方后端。CCursor 补丁保留，下次写入无需重装；要彻底卸载可在终端运行 npx @cometix/ccursor uninstall。')
+      lines.push('Remove the Kiro provider and disable BYOK. The CCursor patch remains; run npx @cometix/ccursor uninstall to remove it.')
     }
     return lines
   }
 
-  const lines = [`修改 ${name} 的本地配置文件，原文会完整备份，随时可以还原。`]
+  const lines = [`Modify local ${name} configuration. The original is backed up and can be restored.`]
   // 桌面版没有 profile 机制，只能改全局默认；而且运行时它会回写配置，必须先退出
   if (prompt.target === 'codexApp') {
     lines.push(
-      '桌面版只认全局默认 provider，所以会改 ~/.codex/config.toml 的 model / model_provider，不带 --profile 的 codex 命令也会跟着走反代。'
+      'The desktop app uses the global default provider, so model and model_provider in ~/.codex/config.toml will change. Codex commands without --profile will also use the proxy.'
     )
-    lines.push('它运行时会自己回写这个文件，所以会先让它退出。')
+    lines.push('The app writes this file while running, so it will close first.')
   }
   // Cursor 首次写入会联网装 CCursor 并给 Cursor 的内核文件打补丁，这事得提前讲清楚
   if (prompt.target === 'cursor' && !cursorReady.value) {
     lines.push(
-      '首次写入会自动下载安装 CCursor（约 33MB，需要 Node.js 与网络），它会给 Cursor 的程序文件打补丁以支持自定义模型。「还原」只关闭 BYOK、不卸补丁，下次写入就不用再装。约需一两分钟。'
+      'The first apply downloads and installs CCursor (about 33 MB; requires Node.js and network access) and patches Cursor for custom models. Restore disables BYOK but leaves the patch installed.'
     )
   }
   if (prompt.target === 'claudeApp') {
-    lines.push('打开 Claude 桌面版的 3P 模式，推理端点从 api.anthropic.com 换成本地反代。')
+    lines.push('Enable Claude desktop 3P mode and replace api.anthropic.com with the local proxy.')
   }
   if (prompt.target === 'vscode') {
-    lines.push('在 chatLanguageModels.json 里加一组「Kiro Manager Lite」自定义端点，你已有的其它分组原样保留。')
-    lines.push('API Key 一并写好，不用再去「管理语言模型」里手动填。')
+    lines.push('Add Kiro Manager Lite endpoints to chatLanguageModels.json; other groups remain unchanged.')
+    lines.push('The API key is included automatically.')
   }
   // 桌面版和命令行版是两份互不相干的 profile，这点不说清楚用户会以为写一次就都通了
   if (prompt.target === 'deepseekApp') {
-    lines.push('桌面版读的是它自己的 desktop profile，和命令行版不共享，需要单独写一次。')
-    lines.push('同时把默认模型指到 Kiro，否则它仍走内置路由、发消息会报缺少 API Key。')
-    lines.push('这份文件桌面版会热重载，通常不用重启。')
+    lines.push('The desktop profile is separate from the CLI and needs its own configuration.')
+    lines.push('Set the default model to Kiro to avoid the built-in route and missing-key errors.')
+    lines.push('The desktop app normally reloads this file automatically.')
   }
   if (prompt.target === 'qoder') {
-    lines.push('在 settings.json 里加入一组「Kiro Manager Lite」自定义提供方（带 API Key），插件开关和你自己加的提供方原样保留。')
-    lines.push('Qoder 只在登录且账号允许自定义模型时才会显示它们。')
+    lines.push('Add a Kiro Manager Lite provider and API key to settings.json; existing providers and plugin settings remain unchanged.')
+    lines.push('Qoder shows custom models only when signed in with permission to use them.')
   }
   if (prompt.target === 'kimi') {
-    lines.push('在 config.toml 里加入「kiro-manager-lite」供应商（带 API Key）和各模型的档位配置，Kimi 自己的供应商和默认模型原样保留。')
+    lines.push('Add the kiro-manager-lite provider, API key, and model settings to config.toml; Kimi defaults remain unchanged.')
   }
   if (prompt.target === 'zcode') {
-    lines.push('在 provider_config.json 里加入「Kiro Manager Lite」自定义供应商（带 API Key）和各模型的档位配置，你自己加的供应商原样保留。')
+    lines.push('Add the Kiro Manager Lite provider, API key, and model settings to provider_config.json; existing providers remain unchanged.')
   }
   if (prompt.target === 'workbuddy') {
-    lines.push('在 models.json 里加入 Kiro 模型（带 API Key），你在设置页加的自定义模型原样保留。')
+    lines.push('Add Kiro models and an API key to models.json; existing custom models remain unchanged.')
   }
   return lines
 })
@@ -658,7 +644,7 @@ const detailState = computed(() => {
 /** 开弹窗，停在确认这一步；真正的写入由 runClientAction 触发 */
 function applyClient(target: ProxyClientTarget): void {
   if (!config.value.apiKey.trim()) {
-    return void message.warning('请先生成 API Key，客户端要靠它连上反代')
+    return void message.warning('Generate an API key first; clients need it to connect')
   }
   clientDetail.value = null
   clientPrompt.value = { target, action: 'apply', stage: 'confirm' }
@@ -703,9 +689,9 @@ function firstTokenSegments(entry: ProxyLogEntry): string {
   const { prepareMs, upstreamHeadersMs, firstTokenMs } = entry
   if (prepareMs == null || upstreamHeadersMs == null || firstTokenMs == null) return ''
   return [
-    `准备账号 ${prepareMs}ms`,
-    `上游接收 ${Math.max(0, upstreamHeadersMs - prepareMs)}ms`,
-    `模型出字 ${Math.max(0, firstTokenMs - upstreamHeadersMs)}ms`
+    `Prepare account ${prepareMs}ms`,
+    `Upstream headers ${Math.max(0, upstreamHeadersMs - prepareMs)}ms`,
+    `First token ${Math.max(0, firstTokenMs - upstreamHeadersMs)}ms`
   ].join(' · ')
 }
 
@@ -741,15 +727,15 @@ function streamDetail(entry: ProxyLogEntry): string {
   const parts: string[] = []
   if (ev) {
     parts.push(
-      `文本块 ${ev.text}`,
-      `推理块 ${ev.thinking}`,
-      `工具调用 ${ev.toolCalls}`,
-      `托管搜索 ${ev.searchCalls}`
+      `Text chunks ${ev.text}`,
+      `Reasoning chunks ${ev.thinking}`,
+      `Tool calls ${ev.toolCalls}`,
+      `Hosted searches ${ev.searchCalls}`
     )
   }
   if (entry.requestBytes != null) {
     const kb = entry.requestBytes / 1024
-    parts.push(`请求体 ${kb >= 1024 ? `${(kb / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(kb))}KB`}`)
+    parts.push(`Request body ${kb >= 1024 ? `${(kb / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(kb))}KB`}`)
   }
   return parts.join(' · ')
 }
@@ -784,15 +770,15 @@ function copyFailLog(): void {
   const prompt = clientPrompt.value
   if (!prompt) return
   const parts: string[] = [
-    `[${clientMeta[prompt.target].name}] 配置${prompt.action === 'apply' ? '写入' : '还原'}失败`,
-    `时间：${new Date().toLocaleString()}`,
-    `平台：${navigator.userAgent}`
+    `[${clientMeta[prompt.target].name}] configuration${prompt.action === 'apply' ? 'Apply' : 'Restore'} failed`,
+    `Time: ${new Date().toLocaleString()}`,
+    `Platform: ${navigator.userAgent}`
   ]
-  if (prompt.error) parts.push(`错误：${prompt.error}`)
+  if (prompt.error) parts.push(`Error: ${prompt.error}`)
   // 只取这次操作的进度：别的客户端的日志混进来会误导排查
   const lines = failLogLines.value
-  if (lines.length) parts.push('', '--- 详细日志 ---', ...lines)
-  copyText(parts.join('\n'), '日志已复制')
+  if (lines.length) parts.push('', '--- Detailed log ---', ...lines)
+  copyText(parts.join('\n'), 'Log copied')
 }
 
 /**
@@ -805,13 +791,13 @@ function copyFailLog(): void {
 const clientGroups = computed(() => {
   const groups: { title: string; hint: string; targets: ProxyClientTarget[] }[] = [
     {
-      title: '命令行 Agent',
-      hint: '终端运行',
+      title: 'Command-line agents',
+      hint: 'Run in terminal',
       targets: ['claudeCode', 'codex', 'deepseek']
     },
     {
-      title: '桌面应用',
-      hint: '可视化图形界面客户端',
+      title: 'Desktop apps',
+      hint: 'Graphical clients',
       targets: [
         'claudeApp',
         'codexApp',
@@ -850,11 +836,11 @@ async function openClient(target: ProxyClientTarget): Promise<void> {
   try {
     const res = await window.api.openProxyClient(target)
     if (res.success) {
-      message.success(`${clientMeta[target].name} 已启动`)
+      message.success(`${clientMeta[target].name} started`)
       clientPrompt.value = null
       clientDetail.value = null
     } else {
-      message.error(res.error || '启动失败')
+      message.error(res.error || 'Could not start')
     }
   } finally {
     launching.value = false
@@ -883,9 +869,9 @@ const OPENABLE: ProxyClientTarget[] = [
  * 命令行客户端没有常驻进程，一律是「打开终端」。
  */
 function openVerb(target: ProxyClientTarget): string {
-  if (target === 'claudeCode' || target === 'codex' || target === 'deepseek') return '打开终端运行'
+  if (target === 'claudeCode' || target === 'codex' || target === 'deepseek') return 'Open terminal'
   const state = store.clients.find((c) => c.target === target)
-  return state?.appRunning ? '重启' : '打开'
+  return state?.appRunning ? 'Restart' : 'Open'
 }
 
 /** 确认这一步展示的文件列表，比一句「本地配置文件」具体 */
@@ -918,10 +904,10 @@ const promptApp = computed(() => {
  */
 async function pickInstallPath(target: ProxyClientTarget): Promise<void> {
   const res = await window.api.pickProxyClientPath(target)
-  if (!res.success) return void message.error(res.error || '设置失败')
+  if (!res.success) return void message.error(res.error || 'Could not set path')
   if (!res.data) return
   store.clients = res.data
-  message.success(`已设置 ${clientMeta[target].name} 的安装位置`)
+  message.success(`Set installation path for ${clientMeta[target].name}`)
 }
 
 const rechecking = ref(false)
@@ -933,8 +919,8 @@ async function recheckInstall(): Promise<void> {
   try {
     await store.loadClients(true)
     const installed = store.clients.find((c) => c.target === target)?.installed
-    if (installed) message.success(`已检测到 ${clientMeta[target].name}`)
-    else message.warning(`仍未检测到 ${clientMeta[target].name}，装在其它位置可手动设置`)
+    if (installed) message.success(`Detected ${clientMeta[target].name}`)
+    else message.warning(`${clientMeta[target].name} not found; set its location manually`)
   } finally {
     rechecking.value = false
   }
@@ -942,24 +928,24 @@ async function recheckInstall(): Promise<void> {
 
 async function clearInstallPath(target: ProxyClientTarget): Promise<void> {
   const res = await window.api.clearProxyClientPath(target)
-  if (!res.success || !res.data) return void message.error(res.error || '操作失败')
+  if (!res.success || !res.data) return void message.error(res.error || 'Operation failed')
   store.clients = res.data
-  message.success('已恢复自动检测')
+  message.success('Automatic detection restored')
 }
 
 async function revealPath(target: ProxyClientTarget, index: number): Promise<void> {
   const res = await window.api.revealProxyClientFile(target, index)
-  if (!res.success) message.error(res.error || '打开目录失败')
+  if (!res.success) message.error(res.error || 'Could not open folder')
 }
 
 // ============ 日志 ============
 const logDetail = ref<ProxyLogEntry | null>(null)
 
 const stateMeta: Record<ProxyLogEntry['state'], { color: string; text: string }> = {
-  pending: { color: 'default', text: '排队' },
-  streaming: { color: 'processing', text: '输出中' },
-  success: { color: 'success', text: '成功' },
-  error: { color: 'error', text: '失败' }
+  pending: { color: 'default', text: 'Queued' },
+  streaming: { color: 'processing', text: 'Streaming' },
+  success: { color: 'success', text: 'Success' },
+  error: { color: 'error', text: 'failed' }
 }
 
 function accountLabel(entry: ProxyLogEntry): string {
@@ -994,30 +980,30 @@ function logRowClass(record: ProxyLogEntry): string {
 
 const logColumns = [
   // 时间是 MM-DD HH:mm:ss.SSS 共 18 个等宽字符，约 130px 加单元格内边距，窄了会被截成省略号
-  { title: '时间', key: 'at', width: 160 },
-  { title: '状态', key: 'state', width: 78 },
-  { title: '协议', key: 'kind', width: 132 },
-  { title: '模型', key: 'model', width: 210, ellipsis: true },
-  { title: '账号', key: 'account', width: 168, ellipsis: true },
-  { title: '输入 Tokens', key: 'inputTokens', width: 110, align: 'right' as const },
-  { title: '输出 Tokens', key: 'outputTokens', width: 110, align: 'right' as const },
+  { title: 'Time', key: 'at', width: 160 },
+  { title: 'Status', key: 'state', width: 78 },
+  { title: 'Protocol', key: 'kind', width: 132 },
+  { title: 'Model', key: 'model', width: 210, ellipsis: true },
+  { title: 'account', key: 'account', width: 168, ellipsis: true },
+  { title: 'Input tokens', key: 'inputTokens', width: 110, align: 'right' as const },
+  { title: 'Output tokens', key: 'outputTokens', width: 110, align: 'right' as const },
   // 「7825ms（首字 5796ms）」约 20 个字符，按五位数毫秒留足，单元格禁止换行
-  { title: '耗时', key: 'duration', width: 200, className: 'log-duration' },
+  { title: 'Duration', key: 'duration', width: 200, className: 'log-duration' },
   // 固定在右侧：表格横向滚动时积分始终可见
-  { title: '积分', key: 'credits', width: 84, fixed: 'right' as const }
+  { title: 'Credits', key: 'credits', width: 84, fixed: 'right' as const }
 ]
 
 const INPUT_LABEL: Record<ProxyInputType, string> = {
-  text: '文本',
-  image: '图片',
-  toolResult: '工具结果'
+  text: 'Text',
+  image: 'Image',
+  toolResult: 'Tool result'
 }
 
 const OUTPUT_LABEL: Record<ProxyOutputType, string> = {
-  text: '文本',
-  thinking: '推理',
-  toolUse: '工具调用',
-  webSearch: '联网搜索'
+  text: 'Text',
+  thinking: 'Reasoning',
+  toolUse: 'Tool calls',
+  webSearch: 'Web search'
 }
 
 /**
@@ -1038,8 +1024,8 @@ const totalTokens = computed(
 
 /** 统计格里空间小，上万用「万」、上亿用「亿」 */
 function formatTokens(n: number): string {
-  if (n >= 100_000_000) return `${(n / 100_000_000).toFixed(2)}亿`
-  if (n >= 10_000) return `${(n / 10_000).toFixed(1)}万`
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
   return String(n)
 }
 
@@ -1063,9 +1049,8 @@ const PROTOCOL_LABEL: Record<ProxyLogEntry['protocol'], string> = {
 
 /** 协议 + 流式与否，就是这条请求的「输入输出类型」 */
 function kindLabel(entry: ProxyLogEntry): string {
-  return `${PROTOCOL_LABEL[entry.protocol]} · ${entry.stream ? '流式' : '非流式'}`
+  return `${PROTOCOL_LABEL[entry.protocol]} · ${entry.stream ? 'Streaming' : 'Non-streaming'}`
 }
-
 
 let stop: (() => void) | null = null
 
@@ -1078,196 +1063,88 @@ onMounted(async () => {
 })
 
 onUnmounted(() => stop?.())
+const proxyPanes = [{ id: 'config', label: 'Configuration' }, { id: 'clients', label: 'Clients' }, { id: 'activity', label: 'Activity' }] as const
+const proxyPane = ref<string>('config')
 </script>
 
 <template>
   <div class="proxy-page">
-    <!--
-      风险提示放在整个页面最上面、所有卡片之外：反代是非官方用法，账号、额度、数据都在用户自己身上，
-      这些事必须在他打开开关之前就看到。标题常驻，细则可以收起——看过一次的人不用每次都被这一大段占掉半屏。
-    -->
-    <a-alert class="risk-alert" type="error" show-icon message="反代有风险，使用需谨慎">
-      <template #action>
-        <a-button type="link" size="small" class="risk-toggle" @click="toggleRisk">
-          {{ riskOpen ? '收起' : '展开' }}
-          <UpOutlined v-if="riskOpen" />
-          <DownOutlined v-else />
-        </a-button>
-      </template>
-      <template v-if="riskOpen" #description>
-        <ol class="risk-list">
-          <li>
-            <b>账号风险</b>：反代把 Kiro 的内部对话接口包装成 Anthropic / OpenAI 协议给第三方客户端用，
-            属于非官方用法，可能违反服务条款。请求量、并发、模型全由客户端决定，
-            异常流量容易触发风控，账号有被限流甚至封禁的可能，账号池里的其他账号也会被连带牵扯。
-          </li>
-          <li>
-            <b>额度风险</b>：调用消耗的是你自己账号的积分。agent 类客户端会自动多轮调用、
-            反复读写文件与联网搜索，一次任务就可能烧掉大量额度。
-          </li>
-          <li>
-            <b>暴露风险</b>：服务默认只监听本机。关掉 API Key 校验后本机任何程序都能白用你的额度；
-            把监听地址改成 0.0.0.0 后，同一网络下的任意设备都能直接调用，务必保持校验开启。
-          </li>
-          <li>
-            <b>数据风险</b>：客户端发出的全部内容（源码、配置、密钥等敏感信息）都会原样转发给上游，
-            请求元信息（模型、账号、token 数、内容类型）会留在本地日志里。
-          </li>
-          <li>
-            <b>配置风险</b>：一键接入会改写客户端的本地配置文件。本应用会先完整备份、支持一键还原，
-            但仍建议你自己也留一份。
-          </li>
-        </ol>
-      </template>
-    </a-alert>
-
-    <!-- 状态与开关 -->
-    <a-card class="tool-card" :bordered="false">
-      <div class="tool-row">
-        <div class="tool-main">
-          <div class="tool-title">
-            <CloudServerOutlined />
-            <strong>本地反代</strong>
-            <a-tag :color="store.running ? 'success' : 'default'">
-              {{ store.running ? '运行中' : '未启动' }}
-            </a-tag>
-            <a-tag v-if="store.status.error" color="error">{{ store.status.error }}</a-tag>
-          </div>
-          <div class="tool-desc">
-            把账号池转成 OpenAI / Anthropic / Gemini 兼容的模型接口，自动选号与失败换号、托管联网搜索，流式、工具调用、图片与推理完整转换，Claude Code、Codex、Cursor 等客户端可一键接入。
-          </div>
+    <section class="risk-disclosure" aria-labelledby="proxy-risk-title">
+      <div class="risk-head"><h2 id="proxy-risk-title">Review proxy risks before use</h2>
+        <button type="button" class="inline-action" aria-controls="proxy-risks" :aria-expanded="riskOpen" @click="toggleRisk">{{ riskOpen ? 'Hide risks' : 'Show risks' }}</button></div>
+      <ul v-show="riskOpen" id="proxy-risks" class="risk-notes">
+        <li><strong>Accounts.</strong> This unofficial proxy may violate service terms. Unusual traffic can lead to rate limits or account suspension.</li>
+        <li><strong>Credits.</strong> Agent clients may use substantial credits through repeated requests.</li>
+        <li><strong>Network exposure.</strong> Keep API key validation enabled, especially when listening on the local network.</li>
+        <li><strong>Data.</strong> Client content is forwarded upstream. Request metadata is kept in local logs.</li>
+        <li><strong>Configuration.</strong> Client setup changes local files. Originals are backed up and can be restored.</li>
+      </ul>
+    </section>
+    <section class="service-overview" aria-labelledby="proxy-service-title">
+      <div class="service-head">
+        <div><h2 id="proxy-service-title">Proxy service</h2>
+          <p class="service-state" role="status">{{ store.running ? 'Running' : 'Stopped' }}<span v-if="store.status.error" class="service-error"> · {{ store.status.error }}</span></p>
         </div>
-        <!-- 按钮比开关更像一个「动作」：启动要先过风险确认，开关一拨就生效的观感不合适 -->
-        <!-- 不写 size，直接跟随全局控件尺寸（默认 / 大）；工具栏那套会再降一档，这里是主操作，不降 -->
-        <a-button
-          v-if="store.running"
-          type="primary"
-          danger
-          :loading="store.busy === 'stop'"
-          @click="stopProxy"
-        >
-          <template #icon><PoweroffOutlined /></template>
-          关闭反代
-        </a-button>
-        <a-button
-          v-else
-          type="primary"
-          :loading="store.busy === 'start'"
-          @click="requestStart"
-        >
-          <template #icon><PlayCircleOutlined /></template>
-          启动反代
-        </a-button>
+        <a-button v-if="store.running" type="primary" danger :loading="store.busy === 'stop'" @click="stopProxy">Stop proxy</a-button>
+        <a-button v-else type="primary" :loading="store.busy === 'start'" @click="requestStart">Start proxy</a-button>
       </div>
-
-      <div class="addr-grid">
-        <!-- 上：标题 + 编辑；下：两种协议的地址。和右边 API Key 块同一种结构 -->
-        <div class="key-block">
-          <div class="key-head">
-            <span class="muted">本地反代 URL</span>
-            <a-tag v-if="config.allowLan" :bordered="false" color="warning" class="mini-tag">
-              局域网可访问
-            </a-tag>
-            <!-- 纯文字按钮：一排图标认不出各是什么，写成字一眼就懂 -->
-            <span class="key-actions text-actions">
-              <a-button type="link" size="small" @click="endpointsOpen = true">API 端点</a-button>
-              <a-button type="link" size="small" @click="openListen">修改地址</a-button>
-            </span>
-          </div>
-          <!-- 两行共用一套列：标签列按较长的那个自动定宽，两个冒号上下对齐 -->
-          <div class="addr-list">
-          <div class="addr-row">
-            <span class="muted addr-label">Anthropic 客户端 URL：</span>
-            <span class="addr-value mono">{{ store.baseUrl }}</span>
-            <a-button
-              type="link"
-              size="small"
-              class="text-btn"
-              @click="copyText(store.baseUrl, '地址已复制')"
-            >
-              复制
-            </a-button>
-          </div>
-          <div class="addr-row">
-            <span class="muted addr-label">OpenAI 客户端 URL：</span>
-            <span class="addr-value mono">{{ store.openAiBaseUrl }}</span>
-            <a-button
-              type="link"
-              size="small"
-              class="text-btn"
-              @click="copyText(store.openAiBaseUrl, '地址已复制')"
-            >
-              复制
-            </a-button>
-          </div>
-          </div>
+      <dl class="service-data">
+        <div class="service-row">
+          <dt>Client URLs</dt>
+          <dd class="url-lines">
+            <div class="protocol-row"><span>Anthropic</span><code>{{ store.baseUrl }}</code><button type="button" class="inline-action" aria-label="Copy Anthropic client URL" @click="copyText(store.baseUrl, 'Address copied')">Copy</button></div>
+            <div class="protocol-row"><span>OpenAI</span><code>{{ store.openAiBaseUrl }}</code><button type="button" class="inline-action" aria-label="Copy OpenAI client URL" @click="copyText(store.openAiBaseUrl, 'Address copied')">Copy</button></div>
+            <span v-if="config.allowLan" class="lan-note">Accessible on local network</span>
+          </dd>
+          <dd class="service-actions"><a-button type="link" size="small" @click="endpointsOpen = true">API endpoints</a-button><a-button type="link" size="small" @click="openListen">Change address</a-button></dd>
         </div>
-        <!-- 上：标题 + 操作；下：密钥本身。密钥很长，横排会把按钮挤到换行 -->
-        <div class="key-block">
-          <div class="key-head">
-            <span class="muted">API Key</span>
-            <span v-if="extraKeyCount" class="muted key-count">另有 {{ extraKeyCount }} 个自定义 Key</span>
-            <span class="key-actions text-actions">
-              <a-button
-                type="link"
-                size="small"
-                :disabled="!config.apiKey"
-                @click="keyRevealed = !keyRevealed"
-              >
-                {{ keyRevealed ? '隐藏' : '显示' }}
-              </a-button>
-              <a-button type="link" size="small" :loading="regenerating" @click="regenerateKey">
-                重新生成
-              </a-button>
-              <a-button type="link" size="small" @click="keysOpen = true">管理 Key</a-button>
-            </span>
-          </div>
-          <div class="key-value mono">
-            <!-- 与「模型列表」里的来源邮箱同一种交互：虚线下划线、悬停提示、点击复制完整 Key -->
-            <a-tooltip v-if="config.apiKey" title="点击复制完整 API Key">
-              <a class="copy-owner" @click="copyText(config.apiKey, 'API Key 已复制')">
-                {{ keyRevealed ? config.apiKey : maskKey(config.apiKey) }}
-              </a>
-            </a-tooltip>
-            <template v-else>未设置，点右上角「重新生成」生成一个</template>
-          </div>
+        <div class="service-row">
+          <dt>API key</dt>
+          <dd class="key-reading">
+            <a-tooltip v-if="config.apiKey" title="Copy full API key"><button type="button" class="key-copy" aria-label="Copy full API key" @click="copyText(config.apiKey, 'API key copied')">{{ keyRevealed ? config.apiKey : maskKey(config.apiKey) }}</button></a-tooltip>
+            <span v-else>Not set. Select Regenerate to create a key.</span>
+            <span v-if="extraKeyCount" class="key-count">{{ extraKeyCount }} additional custom {{ extraKeyCount === 1 ? 'key' : 'keys' }}</span>
+          </dd>
+          <dd class="service-actions">
+            <a-button type="link" size="small" :disabled="!config.apiKey" @click="keyRevealed = !keyRevealed">{{ keyRevealed ? 'Hide' : 'Show' }}</a-button>
+            <a-button type="link" size="small" :loading="regenerating" @click="regenerateKey">Regenerate</a-button>
+            <a-button type="link" size="small" @click="keysOpen = true">Manage keys</a-button>
+          </dd>
         </div>
-      </div>
-
-    </a-card>
-
-    <!-- 参数 -->
-    <a-card class="tool-card" :bordered="false" title="参数">
-      <div class="form-grid">
-        <div class="field">
-          <span class="field-label">账号来源</span>
-          <a-radio-group
+      </dl>
+    </section>
+    <DeskPaneNav v-model="proxyPane" :panes="proxyPanes" id-base="proxy" label="Local proxy" />
+    <section v-show="proxyPane === 'config'" id="proxy-pane-config" role="tabpanel" aria-labelledby="proxy-tab-config" tabindex="0" class="pane-content">
+      <section class="config-group"><h2>Accounts and models</h2>
+        <div class="config-row"><h3 id="proxy-field-0">Account source</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-0">
+            <a-radio-group
             :value="config.accountSource"
             button-style="solid"
             @change="(e: any) => changePool({ accountSource: e.target.value })"
           >
-            <a-radio-button value="account">账户</a-radio-button>
+            <a-radio-button value="account">Accounts</a-radio-button>
             <a-radio-button value="apiKey">API Key</a-radio-button>
           </a-radio-group>
           <span class="field-hint muted">
             {{
               config.accountSource === 'apiKey'
-                ? '从「API Key」里取 Kiro API Key（ksk_）发请求'
-                : '从「账号管理」里取账号发请求'
+                ? 'Use Kiro API keys (ksk_)'
+                : 'Use accounts'
             }}
           </span>
+          </div>
         </div>
-
-        <div class="field">
-          <span class="field-label">使用策略</span>
-          <a-radio-group
+        <div class="config-row"><h3 id="proxy-field-1">Selection strategy</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-1">
+            <a-radio-group
             :value="config.accountMode"
             button-style="solid"
             @change="(e: any) => changePool({ accountMode: e.target.value })"
           >
-            <a-radio-button value="roundRobin">轮询</a-radio-button>
-            <a-radio-button value="group">指定分组</a-radio-button>
-            <a-radio-button value="selected">指定{{ sourceNoun }}</a-radio-button>
+            <a-radio-button value="roundRobin">Round robin</a-radio-button>
+            <a-radio-button value="group">Selected groups</a-radio-button>
+            <a-radio-button value="selected">Selected {{ sourceNoun }}</a-radio-button>
           </a-radio-group>
           <a-select
             v-if="config.accountMode === 'group'"
@@ -1276,8 +1153,8 @@ onUnmounted(() => stop?.())
             mode="multiple"
             show-search
             option-filter-prop="label"
-            :placeholder="`选择${sourceNoun}分组`"
-            :not-found-content="`还没有${sourceNoun}分组`"
+            :placeholder="`Select ${sourceNoun} groups`"
+            :not-found-content="`No ${sourceNoun} groups`"
             style="width: 320px"
             max-tag-count="responsive"
             @change="(v: any) => changePool(groupPatch(v))"
@@ -1289,90 +1166,74 @@ onUnmounted(() => stop?.())
             mode="multiple"
             show-search
             option-filter-prop="label"
-            :placeholder="`选择一个或多个${sourceNoun}`"
+            :placeholder="`Select one or more ${sourceNoun}`"
             style="width: 420px"
             max-tag-count="responsive"
             @change="(v: any) => changePool(memberPatch(v))"
           />
           <span class="field-hint muted">
-            当前参与轮询 {{ scopeCount }} 个{{ sourceNoun }}，请求依次分给它们；{{
-              config.accountSource === 'apiKey' ? '额度用尽的 Key 会排到最后' : '封禁与凭证失效的账号会自动跳过'
-            }}
+            Requests rotate through {{ scopeCount }} selected {{ sourceNoun }} entries. Exhausted keys are tried last; banned or invalid accounts are skipped.
           </span>
+          </div>
         </div>
-
-        <div class="field">
-          <span class="field-label">模型</span>
-          <div class="model-picker">
+        <div class="config-row"><h3 id="proxy-field-2">Model</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-2">
+            <div class="model-picker">
             <ModelCascader
               :models="cascaderModels"
               :value="modelSelection"
               :disabled="store.modelsLoading"
-              placeholder="选择模型与推理档位"
+              placeholder="Select model and reasoning level"
               @change="onModelChange"
             />
           </div>
-          <a-tooltip title="用当前选中的账号重新拉取模型列表">
+          <a-tooltip title="Refresh models using the selected account">
             <a-button :loading="store.modelsLoading" @click="store.refreshModels()">
-              <template #icon><ReloadOutlined /></template>
-              刷新模型
+
+              Refresh models
             </a-button>
           </a-tooltip>
           <span class="field-hint muted">
-            模型列表：<template v-if="modelSource">
-              {{ modelSource.count }} 个，来自
-              <a-tooltip :title="modelSource.isEmail ? '点击复制完整邮箱' : '点击复制'">
-                <a
-                  class="copy-owner"
-                  @click="copyText(modelSource.owner, modelSource.isEmail ? '邮箱已复制' : '已复制')"
-                >{{ modelSource.ownerText }}</a>
-              </a-tooltip>
-              · {{ modelSource.at }}
-            </template>
-            <template v-else>还没有从账号拉取过，暂用内置的常用模型</template>。客户端点名的模型在列表里就直接用；
-            claude-sonnet-4-5-20250929 这类带日期或短横的写法会自动对上；认不出来的回落到上面选的模型
+            Models: <template v-if="modelSource">{{ modelSource.count }} from <a-tooltip :title="modelSource.isEmail ? 'Copy email' : 'Copy'"><button type="button" class="copy-owner" @click="copyText(modelSource.owner, 'Copied')">{{ modelSource.ownerText }}</button></a-tooltip> · {{ modelSource.at }}</template><template v-else>Using built-in models until refreshed.</template> Client-requested models take precedence when recognized.
           </span>
-          <span class="field-hint muted">
-            推理档位：{{
-              selectedEffort?.options.length
-                ? `该模型可选 ${selectedEffort.options.join(' / ')}，悬停模型在右侧选择；只选模型即用上游默认（${selectedEffort.default ?? '未标注'}）`
-                : '该模型没有可调的推理档位'
-            }}。客户端自己点名档位时以客户端为准（Codex 的 /model、Claude Code 的 thinking 预算），
-            模型不支持该档位时就近取值
+          <span class="field-hint muted">Reasoning: {{ selectedEffort?.options.length ? `Available: ${selectedEffort.options.join(' / ')}; default: ${selectedEffort.default ?? 'not specified'}` : 'No adjustable reasoning levels' }}. Client requests take precedence when supported.
           </span>
+          </div>
         </div>
-
-        <div class="field">
-          <span class="field-label">上游端点</span>
-          <a-radio-group
+      </section>
+      <section class="config-group"><h2>Connection settings</h2>
+        <div class="config-row"><h3 id="proxy-field-3">Upstream endpoint</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-3">
+            <a-radio-group
             class="boxed-radio"
             :value="config.endpoint"
             @change="(e: any) => patch({ endpoint: e.target.value })"
           >
-            <a-radio value="auto">自动</a-radio>
+            <a-radio value="auto">Auto</a-radio>
             <a-radio value="amazonq">Amazon Q</a-radio>
             <a-radio value="codewhisperer">CodeWhisperer</a-radio>
           </a-radio-group>
-          <span class="field-hint muted">推荐自动 = 先 Amazon Q，失败再试 CodeWhisperer（与 Kiro IDE 一致）</span>
+          <span class="field-hint muted">Auto tries Amazon Q, then CodeWhisperer.</span>
+          </div>
         </div>
-
-        <div class="field">
-          <span class="field-label">自动重试</span>
-          <span class="switch-item">
+        <div class="config-row"><h3 id="proxy-field-4">Automatic retry</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-4">
+            <span class="switch-item">
             <a-switch
               size="small"
-              :checked="config.retryEnabled"
+              aria-label="Retry on failure"
+                :checked="config.retryEnabled"
               @change="(v: any) => patch({ retryEnabled: !!v })"
             />
             <a-tooltip
-              :title="`开：失败后先在同一个${sourceNoun}上按间隔重试，仍失败就静默换下一个${sourceNoun}继续重试，直到都试过。关：失败直接报给客户端，不重发。额度耗尽、被封、凭证失效的${sourceNoun}不管开关都会直接跳过。`"
+              :title="`Retry the same ${sourceNoun} before trying the next. Invalid or exhausted entries are skipped.`"
             >
-              <span class="switch-label">失败自动重试</span>
+              <span class="switch-label">Retry on failure</span>
             </a-tooltip>
           </span>
           <!-- 次数与间隔单独一行，只在开启时出现：关闭时它们不起作用，留着只会让人以为还在重试 -->
           <div v-if="config.retryEnabled" class="field-sub">
-            <span class="muted">每个{{ sourceNoun }}重试</span>
+            <span class="muted">Retries per {{ sourceNoun }}</span>
             <a-input-number
               :value="config.maxRetries"
               :min="0"
@@ -1380,9 +1241,9 @@ onUnmounted(() => stop?.())
               style="width: 110px"
               @change="(v: any) => typeof v === 'number' && patch({ maxRetries: Math.round(v) })"
             />
-            <span class="muted">次</span>
+            <span class="muted">times</span>
             <a-divider type="vertical" style="margin: 0 4px" />
-            <span class="muted">间隔</span>
+            <span class="muted">Interval</span>
             <a-input-number
               :value="config.retryDelayMs"
               :min="0"
@@ -1396,20 +1257,19 @@ onUnmounted(() => stop?.())
           <span class="field-hint muted">
             {{
               config.retryEnabled
-                ? `失败后在同一个${sourceNoun}上重试 ${config.maxRetries} 次，仍失败就换下一个${sourceNoun}再重试 ${config.maxRetries} 次，直到都试过`
-                : `失败直接报给客户端；额度耗尽、被封的${sourceNoun}仍会跳到下一个`
-            }}。已经开始输出就不会重发，避免出现两段拼接的回复
+                ? `Retry each ${sourceNoun} up to ${config.maxRetries} times`
+                : `Report failures immediately; exhausted or banned entries are skipped`
+            }}. Responses already streaming are not retried.
           </span>
+          </div>
         </div>
-
-        <!-- 网络：连接保持与心跳。两项都可留空，留空按默认值 -->
-        <div class="field">
-          <span class="field-label">连接保持</span>
-          <!--
+        <div class="config-row"><h3 id="proxy-field-5">Connection keep-alive</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-5">
+            <!--
             控件直接跟在标签后面，和「载荷」一样。别包 field-sub：它占满整行（flex-basis 100%），
             会把输入框挤到第二行，标签那一行就只剩一个字，空出一大块。
           -->
-          <span class="muted">上游连接空闲</span>
+          <span class="muted">Upstream idle</span>
           <a-input-number
               :value="config.upstreamKeepAliveSec"
               :min="KEEP_ALIVE_MIN_SEC"
@@ -1418,30 +1278,30 @@ onUnmounted(() => stop?.())
               style="width: 120px"
               @change="(v: unknown) => patchSeconds('upstreamKeepAliveSec', v)"
             />
-          <span class="muted">秒后断开</span>
+          <span class="muted">seconds before disconnect</span>
           <span class="field-hint muted">
-            两次请求间隔在这个时间内会复用已有连接，省掉重新握手（实测约 0.6 秒）。网络库默认只保持 4 秒，
-            agent 两轮之间通常更久；服务端要求更短时以服务端为准。留空按默认 {{ DEFAULT_PROXY_CONFIG.upstreamKeepAliveSec }} 秒
+            Connections are reused within this idle period. Leave blank for the default {{ DEFAULT_PROXY_CONFIG.upstreamKeepAliveSec }} seconds.
           </span>
+          </div>
         </div>
-
-        <div class="field">
-          <span class="field-label">心跳保活</span>
-          <span class="switch-item">
+        <div class="config-row"><h3 id="proxy-field-6">Heartbeat</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-6">
+            <span class="switch-item">
             <a-switch
               size="small"
-              :checked="config.heartbeatEnabled"
+              aria-label="Streaming heartbeat"
+                :checked="config.heartbeatEnabled"
               @change="(v: any) => patch({ heartbeatEnabled: !!v })"
             />
             <a-tooltip
-              title="流式回复开始后，如果长时间没有新内容（写大文件、模型在思考、托管搜索），就补一条不带内容的保活消息，避免客户端当成断线。Anthropic 协议用官方 ping 事件，其余协议用 SSE 注释，客户端都会忽略。"
+              title="Send keep-alive messages during long pauses after streaming starts."
             >
-              <span class="switch-label">流式心跳</span>
+              <span class="switch-label">Streaming heartbeat</span>
             </a-tooltip>
           </span>
           <!-- 间隔只在开启时出现，和自动重试一致 -->
           <div v-if="config.heartbeatEnabled" class="field-sub">
-            <span class="muted">静默超过</span>
+            <span class="muted">After idle</span>
             <a-input-number
               :value="config.heartbeatIntervalSec"
               :min="HEARTBEAT_MIN_SEC"
@@ -1450,25 +1310,25 @@ onUnmounted(() => stop?.())
               style="width: 120px"
               @change="(v: unknown) => patchSeconds('heartbeatIntervalSec', v)"
             />
-            <span class="muted">秒发一次</span>
+            <span class="muted">seconds</span>
           </div>
           <span class="field-hint muted">
             {{
               config.heartbeatEnabled
-                ? `回复开始后静默超过 ${config.heartbeatIntervalSec} 秒就发一次保活，留空按默认 ${DEFAULT_PROXY_CONFIG.heartbeatIntervalSec} 秒`
-                : '关闭后长时间无输出时不发保活，带空闲超时的客户端可能会断开重连'
-            }}。回复开始前不发：那时发了就只能回 200，限流、鉴权失败的真实状态码就传不出去了
+                ? `Send a heartbeat after ${config.heartbeatIntervalSec} seconds of silence; default ${DEFAULT_PROXY_CONFIG.heartbeatIntervalSec} seconds`
+                : 'No heartbeat is sent; clients with idle timeouts may reconnect'
+            }}. Heartbeats start only after the response begins so errors retain their status codes.
           </span>
+          </div>
         </div>
-
-        <!--
-          高级：工具、日志、载荷。每一项都对应反代里真实存在的行为（见 ProxyConfig 各字段的注释）。
-        -->
-        <div class="field">
-          <span class="field-label">工具</span>
-          <span class="switch-item">
+      </section>
+      <section class="config-group"><h2>Requests and access</h2>
+        <div class="config-row"><h3 id="proxy-field-7">Tool calls</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-7">
+            <span class="switch-item">
             <a-switch
               size="small"
+              aria-label="Tool execution mode"
               :checked="config.managedToolExecution"
               :disabled="config.disableTools"
               @change="(v: any) => patch({ managedToolExecution: !!v })"
@@ -1476,61 +1336,64 @@ onUnmounted(() => stop?.())
             <a-tooltip>
               <template #title>
                 <div class="switch-tip">
-                  <div><b>开启时：</b>给模型挂上联网搜索，模型要搜时由反代调用 Kiro 自带的搜索并把结果交回（Codex 等客户端联网靠它）</div>
-                  <div><b>关闭时：</b>反代不注入也不代执行任何工具，全部交给客户端</div>
+                  <div><b>On: </b>The proxy provides Kiro web search to the model.</div>
+                  <div><b>Off: </b>The client handles tools.</div>
                 </div>
               </template>
-              <span class="switch-label">工具执行模式</span>
+              <span class="switch-label">Tool execution mode</span>
             </a-tooltip>
           </span>
           <span class="switch-item">
             <a-switch
               size="small"
-              :checked="config.disableTools"
+              aria-label="Disable tool calls"
+                :checked="config.disableTools"
               @change="(v: any) => patch({ disableTools: !!v })"
             />
             <a-tooltip>
               <template #title>
                 <div class="switch-tip">
-                  <div><b>开启时：</b>去掉请求里的全部工具，历史里的工具调用也改写成文字，模型只能纯文本作答，适合纯聊天</div>
-                  <div><b>关闭时：</b>客户端声明的工具原样交给模型</div>
+                  <div><b>On: </b>Remove tools from requests and convert historical calls to text.</div>
+                  <div><b>Off: </b>Pass client tools to the model unchanged.</div>
                 </div>
               </template>
-              <span class="switch-label">禁用工具调用</span>
+              <span class="switch-label">Disable tool calls</span>
             </a-tooltip>
           </span>
           <span v-if="config.disableTools" class="field-hint warn">
-            已禁用工具：Claude Code、Codex 这类 agent 将无法读写文件或执行命令
+            Tools are disabled; agents cannot access files or run commands.
           </span>
+          </div>
         </div>
-
-        <div class="field">
-          <span class="field-label">日志</span>
-          <span class="switch-item">
+        <div class="config-row"><h3 id="proxy-field-8">Request logs</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-8">
+            <span class="switch-item">
             <a-switch
               size="small"
+              aria-label="Request logging"
               :checked="config.logRequests"
               @change="(v: any) => patch({ logRequests: !!v })"
             />
-            <a-tooltip title="关掉后请求照常处理、统计照常累计，但不再进下面的请求日志，也不写逐条请求的应用日志（失败告警仍会写）">
-              <span class="switch-label">记录日志</span>
+            <a-tooltip title="Requests and totals continue, but individual requests are not logged; failures are still recorded.">
+              <span class="switch-label">Request logging</span>
             </a-tooltip>
           </span>
           <span class="switch-item">
             <a-switch
               size="small"
-              :checked="config.logStreamEvents"
+              aria-label="Streaming logs"
+                :checked="config.logStreamEvents"
               @change="(v: any) => patch({ logStreamEvents: !!v })"
             />
-            <a-tooltip title="每个请求结束后往应用日志写一行流式摘要：文本块、推理块、工具调用、托管搜索各多少，首字耗时与请求体大小。排查问题时再开">
-              <span class="switch-label">流式日志</span>
+            <a-tooltip title="Log a streaming summary for each request for troubleshooting.">
+              <span class="switch-label">Streaming logs</span>
             </a-tooltip>
           </span>
+          </div>
         </div>
-
-        <div class="field">
-          <span class="field-label">载荷 (KB)</span>
-          <a-input-number
+        <div class="config-row"><h3 id="proxy-field-9">Payload limit (KB)</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-9">
+            <a-input-number
             :value="config.payloadLimitKB"
             :min="PAYLOAD_LIMIT_MIN_KB"
             :max="PAYLOAD_LIMIT_MAX_KB"
@@ -1546,138 +1409,71 @@ onUnmounted(() => stop?.())
             "
           />
           <span class="field-hint muted">
-            发往 Kiro 的请求体上限，默认 153600（150MB）。超了先截断最旧的超长历史消息（通常是大段工具输出），
-            还不够再丢最旧的历史；系统提示和最近 4 条始终保留。遇到上游因请求体过大报 400 时调小，900 是稳定值
+            Maximum request body size sent to Kiro. Older history is trimmed first; system instructions and the latest four messages are retained.
           </span>
+          </div>
         </div>
-
-        <div class="field">
-          <span class="field-label">其它</span>
-          <a-checkbox
+        <div class="config-row"><h3 id="proxy-field-10">Startup and access</h3>
+          <div class="field-controls" role="group" aria-labelledby="proxy-field-10">
+            <a-checkbox
             :checked="config.autoStart"
             @change="(e: any) => patch({ autoStart: e.target.checked })"
           >
-            应用启动时自动启动反代
+            Start proxy when the app starts
           </a-checkbox>
           <a-checkbox
             :checked="config.requireApiKey"
             @change="(e: any) => patch({ requireApiKey: e.target.checked })"
           >
-            强制校验 API Key
+            Require API key
           </a-checkbox>
           <span v-if="!config.requireApiKey" class="field-hint warn">
-            关掉校验等于本机任何程序都能白用你的账号额度
+            Without validation, local programs can use your credits.
           </span>
-        </div>
-      </div>
-    </a-card>
-
-    <!-- 客户端接入 -->
-    <a-card class="tool-card" :bordered="false" title="一键接入桌面 agent">
-      <div v-for="group in clientGroups" :key="group.title" class="client-group">
-        <div class="client-group-head">
-          <span class="client-group-title">{{ group.title }}</span>
-          <span class="muted client-group-hint">{{ group.hint }}</span>
-        </div>
-        <!-- 卡片只回答「这是谁、配了没」，改什么文件、怎么写都在点开后的弹窗里 -->
-        <div class="client-grid">
-          <div
-            v-for="item in group.items"
-            :key="item.target"
-            class="client-tile"
-            :class="{ applied: item.applied, off: !item.installed }"
-            role="button"
-            tabindex="0"
-            @click="clientDetail = item.target"
-            @keydown.enter.prevent="clientDetail = item.target"
-            @keydown.space.prevent="clientDetail = item.target"
-          >
-            <!-- 状态角标：钉在右上角，不跟名字抢一行，名字长了也不会把它挤掉 -->
-            <a-tag v-if="!item.installed" :bordered="false" color="default" class="tile-badge">
-              未安装
-            </a-tag>
-            <a-tag
-              v-else
-              :bordered="false"
-              :color="item.applied ? 'success' : 'default'"
-              class="tile-badge"
-            >
-              {{ item.applied ? '已接入' : '未配置' }}
-            </a-tag>
-            <span class="tile-icon"><ClientIcon :target="item.target" :size="36" /></span>
-            <span class="tile-main">
-              <span class="tile-head">
-                <strong class="tile-name">{{ clientMeta[item.target].name }}</strong>
-              </span>
-              <!--
-                卡片上只写厂商、不放链接：整张卡片本身是打开详情的点击区，
-                里面再嵌一个跳外链的热区很容易误触。要访问官网去详情弹窗里点。
-              -->
-              <span class="tile-site">提供商：{{ clientMeta[item.target].vendor }}</span>
-            </span>
           </div>
         </div>
+      </section>
+    </section>
+    <section v-show="proxyPane === 'clients'" id="proxy-pane-clients" role="tabpanel" aria-labelledby="proxy-tab-clients" tabindex="0" class="pane-content">
+      <div v-for="group in clientGroups" :key="group.title" class="client-group">
+        <h2>{{ group.title }}</h2><p class="section-note">{{ group.hint }}</p>
+        <div class="table-scroll"><table class="client-table">
+          <thead><tr><th scope="col">Client</th><th scope="col">Provider</th><th scope="col">Configuration</th></tr></thead>
+          <tbody><tr v-for="item in group.items" :key="item.target">
+            <td><button type="button" class="client-name inline-action" :aria-label="'View configuration for ' + clientMeta[item.target].name" @click="clientDetail = item.target">{{ clientMeta[item.target].name }}</button></td>
+            <td>{{ clientMeta[item.target].vendor }}</td><td class="client-status">{{ !item.installed ? 'Not installed' : item.applied ? 'Configured' : 'Not configured' }}</td>
+          </tr></tbody>
+        </table></div>
       </div>
-      <div class="tool-hint">
-        点卡片查看配置文件位置与写入 / 还原操作。其它 OpenAI 兼容客户端（Cherry Studio、Cline、Continue 等）
-        手动填上面的 <span class="mono">{{ store.openAiBaseUrl }}</span> 与 API Key 即可。
-      </div>
-    </a-card>
-
-    <!-- 请求日志 -->
-    <a-card class="tool-card log-card" :bordered="false">
-      <template #title>
-        <span class="card-title">
-          请求日志
-          <span class="muted">（{{ store.logs.length }} 条，实时更新）</span>
-        </span>
-      </template>
-      <template #extra>
+      <p class="section-note">Select a client to view, apply, or restore its configuration. Other OpenAI-compatible clients can use <code>{{ store.openAiBaseUrl }}</code> and the API key.</p>
+    </section>
+    <section v-show="proxyPane === 'activity'" id="proxy-pane-activity" role="tabpanel" aria-labelledby="proxy-tab-activity" tabindex="0" class="pane-content">
+      <section class="activity-group">
+        <div class="log-head"><div><h2>Request log</h2><p class="section-note">{{ store.logs.length }} {{ store.logs.length === 1 ? 'entry' : 'entries' }} · Live</p></div>
         <a-space>
           <a-button :size="toolbarSize" :loading="store.loading" @click="store.load()">
-            <template #icon><ReloadOutlined /></template>
-            刷新
+
+            Refresh
           </a-button>
           <a-button :size="toolbarSize" :disabled="!store.logs.length" @click="store.clearLogs()">
-            <template #icon><DeleteOutlined /></template>
-            清空日志
+
+            Clear log
           </a-button>
           <a-button :size="toolbarSize" @click="store.resetStats()">
-            <template #icon><ClearOutlined /></template>
-            清零统计
+
+            Reset statistics
           </a-button>
         </a-space>
-      </template>
 
-      <!-- 本次运行的累计：和下面的日志是同一批请求，放在一起看 -->
-      <div class="stat-grid">
-        <div class="stat-cell">
-          <span class="stat-num">{{ store.status.requests }}</span>
-          <span class="muted">请求</span>
         </div>
-        <div class="stat-cell">
-          <span class="stat-num ok">{{ store.status.succeeded }}</span>
-          <span class="muted">成功</span>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-num bad">{{ store.status.failed }}</span>
-          <span class="muted">失败</span>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-num" :style="{ color: successRateColor }">
-            {{ store.successRate.toFixed(1) }}<small>%</small>
-          </span>
-          <span class="muted">成功率</span>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-num">{{ formatTokens(totalTokens) }}</span>
-          <span class="muted">消耗 Tokens</span>
-        </div>
-        <div class="stat-cell">
-          <span class="stat-num">{{ formatCredits(store.status.credits, true) }}</span>
-          <span class="muted">消耗积分</span>
-        </div>
-      </div>
+        <dl class="traffic-totals">
+          <div><dt>Requests</dt><dd>{{ store.status.requests }}</dd></div>
+          <div><dt>Succeeded</dt><dd>{{ store.status.succeeded }}</dd></div>
+          <div><dt>Failed</dt><dd>{{ store.status.failed }}</dd></div>
+          <div><dt>Success rate</dt><dd>{{ store.successRate.toFixed(1) }}%</dd></div>
+          <div><dt>Tokens used</dt><dd>{{ formatTokens(totalTokens) }}</dd></div>
+          <div><dt>Credits used</dt><dd>{{ formatCredits(store.status.credits, true) }}</dd></div>
+        </dl>
       <a-table
         class="log-table"
         :columns="logColumns"
@@ -1692,17 +1488,15 @@ onUnmounted(() => stop?.())
       >
         <template #emptyText>
           <div class="empty muted">
-            还没有请求。启动反代并在客户端里发一条消息就能看到这里的记录。
+            No requests yet. Start the proxy and send a message from a client.
           </div>
         </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'at'">
-            <span class="mono muted">{{ formatLogTime(record.at) }}</span>
+            <button type="button" class="inline-action log-time" :aria-label="'View request at ' + formatLogTime(record.at)" @click.stop="logDetail = record">{{ formatLogTime(record.at) }}</button>
           </template>
           <template v-else-if="column.key === 'state'">
-            <a-tag :color="logState(record).color" :bordered="false">
-              {{ logState(record).text }}
-            </a-tag>
+            <span class="log-state">{{ logState(record).text }}</span>
           </template>
           <template v-else-if="column.key === 'kind'">
             <span class="muted">{{ kindLabel(record) }}</span>
@@ -1723,7 +1517,7 @@ onUnmounted(() => stop?.())
           <template v-else-if="column.key === 'duration'">
             <span class="num">{{ record.durationMs != null ? `${record.durationMs}ms` : '…' }}</span>
             <span v-if="record.firstTokenMs != null" class="muted num">
-              （首字 {{ record.firstTokenMs }}ms）
+              (first token {{ record.firstTokenMs }}ms)
             </span>
           </template>
           <template v-else-if="column.key === 'credits'">
@@ -1734,20 +1528,15 @@ onUnmounted(() => stop?.())
           </template>
         </template>
       </a-table>
-    </a-card>
 
-    <!-- 按账号用量 -->
-    <a-card v-if="store.usage.length" class="tool-card" :bordered="false" title="按账号消耗">
-      <div class="usage-list">
-        <div v-for="item in store.usage" :key="item.accountId" class="usage-row">
-          <span class="usage-email">{{ displayEmail(item.email, maskAccount('email')) }}</span>
-          <span class="muted">{{ item.requests }} 次请求</span>
-          <span v-if="item.failed" class="warn">{{ item.failed }} 次失败</span>
-          <span class="credit">{{ formatCredits(item.credits, true) }} 积分</span>
-        </div>
-      </div>
-    </a-card>
-
+      </section>
+      <section v-if="store.usage.length" class="activity-group">
+        <h2>Usage by account</h2>
+        <div class="table-scroll"><table class="usage-table"><thead><tr><th scope="col">Account</th><th scope="col">Requests</th><th scope="col">Failed</th><th scope="col">Credits</th></tr></thead>
+          <tbody><tr v-for="item in store.usage" :key="item.accountId"><td>{{ displayEmail(item.email, maskAccount('email')) }}</td><td>{{ item.requests }}</td><td>{{ item.failed || 0 }}</td><td>{{ formatCredits(item.credits, true) }}</td></tr></tbody>
+        </table></div>
+      </section>
+    </section>
     <!--
       客户端详情：状态 + 官网 + 配置文件目录 + 写入/还原/启动。
       列表上只留图标、名字和官网，这些细节等用户真要动手时再给。
@@ -1761,28 +1550,22 @@ onUnmounted(() => stop?.())
     >
       <template #title>
         <span class="modal-title">
-          <ClientIcon v-if="detailState" :target="detailState.target" :size="18" />
+
           {{ detailState ? clientMeta[detailState.target].name : '' }}
         </span>
       </template>
 
       <div v-if="detailState" class="client-detail">
         <div class="cd-top">
-          <a-tag v-if="!detailState.installed" :bordered="false" color="default">未安装</a-tag>
-          <a-tag v-else :bordered="false" :color="detailState.applied ? 'success' : 'default'">
-            {{ detailState.applied ? '已指向本反代' : '未配置' }}
-          </a-tag>
-          <!-- 和左边的状态 tag 同一种 a-tag（无边框、default 色），只多一个地球图标和点击 -->
-          <a-tag
-            :bordered="false"
-            color="default"
-            class="cd-site"
+          <span v-if="!detailState.installed" class="quiet-state">Not installed</span>
+          <span v-else class="quiet-state">{{ detailState.applied ? 'Using this proxy' : 'Not configured' }}</span>
+          <button type="button"
+            class="cd-site inline-action"
             :title="clientMeta[detailState.target].site"
             @click="openSite(clientMeta[detailState.target].site)"
           >
-            <template #icon><GlobalOutlined /></template>
             {{ siteLabel(clientMeta[detailState.target].site) }}
-          </a-tag>
+          </button>
         </div>
 
         <a-alert
@@ -1794,13 +1577,13 @@ onUnmounted(() => stop?.())
             {{ detailState.warning }}
             <!-- 装在非默认位置时自动检测会漏，让用户自己指一次 -->
             <template v-if="!detailState.installed">
-            如您已安装，请<a
+            If installed, <a
               class="pick-link"
               role="button"
               tabindex="0"
               @click="pickInstallPath(detailState.target)"
               @keydown.enter="pickInstallPath(detailState.target)"
-            >点击此处设置</a>
+            >set its location</a>
             </template>
           </template>
         </a-alert>
@@ -1808,15 +1591,15 @@ onUnmounted(() => stop?.())
         <!-- 认的是哪一份：同一台机器上装了多份（或便携版）时，用户得能看出来、能改 -->
         <div v-if="detailState.installPath" class="cd-sect">
           <div class="cd-title">
-            安装位置
-            <a-tag v-if="detailState.customPath" :bordered="false" color="processing" class="mini-tag">
-              手动指定
-            </a-tag>
+            Installation path
+            <span v-if="detailState.customPath" class="quiet-state">
+              Set manually
+            </span>
           </div>
           <div class="client-path">
             <span class="mono">{{ detailState.installPath }}</span>
             <a-button type="link" size="small" @click="pickInstallPath(detailState.target)">
-              {{ detailState.customPath ? '重新选择' : '更改' }}
+              {{ detailState.customPath ? 'Choose again' : 'Change' }}
             </a-button>
             <a-button
               v-if="detailState.customPath"
@@ -1824,28 +1607,28 @@ onUnmounted(() => stop?.())
               size="small"
               @click="clearInstallPath(detailState.target)"
             >
-              恢复自动检测
+              Restore auto-detection
             </a-button>
           </div>
         </div>
 
         <!-- Codex 走 profile，不带参数不会用到我们的配置，这行必须给出来 -->
         <div v-if="detailState.command" class="cd-sect">
-          <div class="cd-title">启动命令</div>
+          <div class="cd-title">Launch command</div>
           <div class="restart-cmd">
             <span class="mono">{{ detailState.command }}</span>
             <a-button
               type="text"
               size="small"
-              @click="copyText(detailState.command, '命令已复制')"
+              @click="copyText(detailState.command, 'Command copied')"
             >
-              <template #icon><CopyOutlined /></template>
+              Copy
             </a-button>
           </div>
         </div>
 
         <div v-if="detailState.paths.length" class="cd-sect">
-          <div class="cd-title">配置文件</div>
+          <div class="cd-title">Configuration file</div>
           <div v-for="(path, index) in detailState.paths" :key="path" class="client-path">
             <PathMenu :path="path" @reveal="revealPath(detailState.target, index)" />
           </div>
@@ -1860,8 +1643,7 @@ onUnmounted(() => stop?.())
             :loading="rechecking"
             @click="recheckInstall"
           >
-            <template #icon><ReloadOutlined /></template>
-            重新检测
+            Detect again
           </a-button>
           <!-- 没装就禁掉：写下去只会给不存在的客户端造出配置文件 -->
           <a-tooltip :title="detailState.installed ? '' : detailState.warning">
@@ -1871,8 +1653,7 @@ onUnmounted(() => stop?.())
               :loading="store.busy === `apply:${detailState.target}`"
               @click="applyClient(detailState.target)"
             >
-              <template #icon><ThunderboltOutlined /></template>
-              一键写入
+              Apply configuration
             </a-button>
           </a-tooltip>
           <a-button
@@ -1880,8 +1661,7 @@ onUnmounted(() => stop?.())
             :loading="store.busy === `restore:${detailState.target}`"
             @click="restoreClient(detailState.target)"
           >
-            <template #icon><RollbackOutlined /></template>
-            还原
+            Restore
           </a-button>
           <!-- 代为打开 / 重启：图形界面退出再拉起，命令行开新终端 -->
           <a-button
@@ -1890,7 +1670,6 @@ onUnmounted(() => stop?.())
             :loading="launching"
             @click="openClient(detailState.target)"
           >
-            <template #icon><PlayCircleOutlined /></template>
             {{ openVerb(detailState.target) }}
           </a-button>
         </div>
@@ -1913,7 +1692,7 @@ onUnmounted(() => stop?.())
     >
       <template #title>
         <span class="modal-title">
-          <ClientIcon :target="clientPrompt.target" :size="18" />
+
           {{ promptTitle }}
         </span>
       </template>
@@ -1925,9 +1704,9 @@ onUnmounted(() => stop?.())
           :current="promptStep"
           :status="clientPrompt.stage === 'failed' ? 'error' : 'process'"
           :items="[
-            { title: '确认改动' },
-            { title: clientPrompt.action === 'apply' ? '写入配置' : '还原配置' },
-            { title: '完成' }
+            { title: 'Review changes' },
+            { title: clientPrompt.action === 'apply' ? 'Apply configuration' : 'Restore configuration' },
+            { title: 'complete' }
           ]"
         />
 
@@ -1936,7 +1715,7 @@ onUnmounted(() => stop?.())
           <a-result
             status="warning"
             :title="promptTitle"
-            :sub-title="`将要修改的文件：${clientMeta[clientPrompt.target].name}`"
+            :sub-title="`Files to change: ${clientMeta[clientPrompt.target].name}`"
           >
             <template #extra>
               <div class="result-extra">
@@ -1950,14 +1729,13 @@ onUnmounted(() => stop?.())
                 </div>
 
                 <a-space>
-                  <a-button @click="clientPrompt = null">取消</a-button>
+                  <a-button @click="clientPrompt = null">Cancel</a-button>
                   <a-button
                     type="primary"
                     :danger="clientPrompt.action === 'restore'"
                     @click="runClientAction()"
                   >
-                    <template #icon><ThunderboltOutlined /></template>
-                    {{ clientPrompt.action === 'apply' ? '开始写入' : '开始还原' }}
+                    {{ clientPrompt.action === 'apply' ? 'Apply' : 'Restore' }}
                   </a-button>
                 </a-space>
               </div>
@@ -1972,7 +1750,7 @@ onUnmounted(() => stop?.())
             {{
               applyProgress && applyProgress.lines.length
                 ? applyProgress.lines[applyProgress.lines.length - 1]
-                : '正在写入配置文件…'
+                : 'Applying configuration…'
             }}
           </span>
           <div v-if="applyProgress && applyProgress.lines.length > 1" class="stage-log">
@@ -1986,7 +1764,7 @@ onUnmounted(() => stop?.())
         <div v-else-if="clientPrompt.stage === 'failed'" class="stage">
           <a-result
             status="error"
-            :title="`${clientMeta[clientPrompt.target].name} 配置${clientPrompt.action === 'apply' ? '写入' : '还原'}失败`"
+            :title="`${clientMeta[clientPrompt.target].name} configuration ${clientPrompt.action === 'apply' ? 'Apply' : 'Restore'} failed`"
             :sub-title="clientPrompt.error"
           >
             <template #extra>
@@ -1997,10 +1775,10 @@ onUnmounted(() => stop?.())
                 </div>
               </div>
               <a-space>
-                <a-button @click="clientPrompt = null">关闭</a-button>
+                <a-button @click="clientPrompt = null">Close</a-button>
                 <a-button @click="copyFailLog()">
-                  <template #icon><CopyOutlined /></template>
-                  复制日志
+
+                  Copy log
                 </a-button>
                 <a-button
                   type="primary"
@@ -2010,8 +1788,7 @@ onUnmounted(() => stop?.())
                       : restoreClient(clientPrompt.target)
                   "
                 >
-                  <template #icon><ReloadOutlined /></template>
-                  重试
+                  Retry
                 </a-button>
               </a-space>
             </template>
@@ -2022,7 +1799,7 @@ onUnmounted(() => stop?.())
         <div v-else class="stage">
           <a-result
             status="success"
-            :title="`${clientMeta[clientPrompt.target].name} 配置${clientPrompt.action === 'apply' ? '已写入' : '已还原'}`"
+            :title="`${clientMeta[clientPrompt.target].name} configuration ${clientPrompt.action === 'apply' ? 'applied' : 'restored'}`"
             :sub-title="RESTART_HINTS[clientPrompt.target]"
           >
             <template #extra>
@@ -2030,14 +1807,14 @@ onUnmounted(() => stop?.())
                 <!-- 命令行版靠 --profile 生效，这条命令必须给出来 -->
                 <div v-if="clientPrompt.action === 'apply' && clientPrompt.command" class="restart-cmd">
                   <!-- 标签只是说明，复制按钮只复制命令本身 -->
-                  <span class="cmd-label">终端执行：</span>
+                  <span class="cmd-label">Run in terminal: </span>
                   <span class="mono">{{ clientPrompt.command }}</span>
                   <a-button
                     type="text"
                     size="small"
-                    @click="copyText(clientPrompt.command, '命令已复制')"
+                    @click="copyText(clientPrompt.command, 'Command copied')"
                   >
-                    <template #icon><CopyOutlined /></template>
+                    Copy
                   </a-button>
                 </div>
 
@@ -2055,7 +1832,7 @@ onUnmounted(() => stop?.())
                 -->
                 <a-space :size="12" class="result-actions">
                   <a-button v-if="promptApp" :disabled="launching" @click="clientPrompt = null">
-                    稍后自己来
+                    Later
                   </a-button>
                   <a-button
                     v-if="promptApp"
@@ -2063,10 +1840,9 @@ onUnmounted(() => stop?.())
                     :loading="launching"
                     @click="openClient(promptApp.target)"
                   >
-                    <template #icon><PlayCircleOutlined /></template>
-                    立即{{ promptApp.verb }}
+                    {{ promptApp.verb }} now
                   </a-button>
-                  <a-button v-else type="primary" @click="clientPrompt = null">我知道了</a-button>
+                  <a-button v-else type="primary" @click="clientPrompt = null">OK</a-button>
                 </a-space>
               </div>
             </template>
@@ -2093,27 +1869,27 @@ onUnmounted(() => stop?.())
       :open="listenOpen"
       centered
       width="520px"
-      title="本地反代 URL"
-      ok-text="保存"
-      cancel-text="取消"
+      title="Local proxy URL"
+      ok-text="Save"
+      cancel-text="Cancel"
       :confirm-loading="listenSaving"
       @ok="saveListen"
       @cancel="listenOpen = false"
     >
       <a-form layout="vertical" class="listen-form">
-        <a-form-item label="监听地址">
+        <a-form-item label="Listen address">
           <a-radio-group v-model:value="listenHost" class="listen-hosts">
             <a-radio value="127.0.0.1">
               <span class="mono">127.0.0.1</span>
-              <span class="muted">　只有本机能连（推荐）</span>
+              <span class="muted">　Local device only (recommended)</span>
             </a-radio>
             <a-radio value="0.0.0.0">
               <span class="mono">0.0.0.0</span>
-              <span class="muted">　同一局域网的设备也能连</span>
+              <span class="muted">　Devices on the local network can connect</span>
             </a-radio>
           </a-radio-group>
         </a-form-item>
-        <a-form-item label="端口">
+        <a-form-item label="Port">
           <a-input-number
             v-model:value="listenPort"
             :min="1024"
@@ -2129,13 +1905,13 @@ onUnmounted(() => stop?.())
         v-if="listenHost === '0.0.0.0' && !config.requireApiKey"
         type="error"
         show-icon
-        message="局域网可访问但没开 API Key 校验，同网络的任何设备都能直接用你的额度"
+        message="Without API key validation, any device on the local network can use your credits."
       />
       <a-alert
         v-else-if="listenPortChanged && store.clients.some((c) => c.applied)"
         type="warning"
         show-icon
-        message="改端口后，已一键写入的客户端里还是旧地址，需要对它们重新写入"
+        message="Reapply client configuration after changing the port."
       />
     </a-modal>
 
@@ -2149,18 +1925,18 @@ onUnmounted(() => stop?.())
       <template #title>
         <span class="modal-title start-risk-title">
           <ExclamationCircleFilled />
-          反代有风险，使用需谨慎
+          Review proxy risks before use
         </span>
       </template>
       <ul class="start-risk-list">
-        <li>属于非官方用法，异常流量可能触发风控，账号有被限流甚至封禁的可能。</li>
-        <li>调用消耗的是你自己账号的积分，agent 自动多轮调用时消耗很快。</li>
-        <li>客户端发出的内容（源码、密钥等）会原样转发给上游，请保持 API Key 校验开启。</li>
+        <li>This unofficial use may trigger rate limits or account suspension.</li>
+        <li>Requests use your credits; agents may consume them quickly.</li>
+        <li>Client content is forwarded upstream. Keep API key validation enabled.</li>
       </ul>
       <template #footer>
-        <a-button @click="startConfirmOpen = false">取消</a-button>
+        <a-button @click="startConfirmOpen = false">Cancel</a-button>
         <a-button type="primary" :loading="store.busy === 'start'" @click="confirmStart">
-          我已知晓，确认启用
+          I understand; enable
         </a-button>
       </template>
     </a-modal>
@@ -2171,35 +1947,35 @@ onUnmounted(() => stop?.())
       :width="900"
       centered
       :footer="null"
-      title="请求详情"
+      title="Request details"
       @cancel="logDetail = null"
     >
       <a-descriptions v-if="logDetail" class="log-detail-desc" :column="2" size="small" bordered>
-        <a-descriptions-item label="时间">
+        <a-descriptions-item label="Time">
           {{ formatLogTime(logDetail.at) }}
         </a-descriptions-item>
-        <a-descriptions-item label="状态">
+        <a-descriptions-item label="Status">
           {{ stateMeta[logDetail.state].text }}（HTTP {{ logDetail.httpStatus ?? '-' }}）
         </a-descriptions-item>
-        <a-descriptions-item label="协议">
-          {{ logDetail.protocol }} {{ logDetail.stream ? '流式' : '非流式' }}
+        <a-descriptions-item label="Protocol">
+          {{ logDetail.protocol }} {{ logDetail.stream ? 'Streaming' : 'Non-streaming' }}
         </a-descriptions-item>
-        <a-descriptions-item label="路径">
+        <a-descriptions-item label="Path">
           <span class="mono">{{ logDetail.path }}</span>
         </a-descriptions-item>
-        <a-descriptions-item label="客户端模型">
+        <a-descriptions-item label="Client model">
           <span class="mono">{{ logDetail.model }}</span>
         </a-descriptions-item>
-        <a-descriptions-item label="实际模型">
+        <a-descriptions-item label="Actual model">
           <span class="mono">{{ logDetail.kiroModel }}</span>
-          <span class="muted"> · {{ logDetail.effort || '上游默认档位' }}</span>
+          <span class="muted"> · {{ logDetail.effort || 'Upstream default' }}</span>
         </a-descriptions-item>
-        <a-descriptions-item label="账号">{{ accountLabel(logDetail) }}</a-descriptions-item>
-        <a-descriptions-item label="尝试次数">{{ logDetail.attempts }}</a-descriptions-item>
-        <a-descriptions-item label="耗时">
+        <a-descriptions-item label="account">{{ accountLabel(logDetail) }}</a-descriptions-item>
+        <a-descriptions-item label="Attempts">{{ logDetail.attempts }}</a-descriptions-item>
+        <a-descriptions-item label="Duration">
           {{ logDetail.durationMs != null ? `${logDetail.durationMs}ms` : '-' }}
         </a-descriptions-item>
-        <a-descriptions-item label="首字">
+        <a-descriptions-item label="First token">
           {{ logDetail.firstTokenMs != null ? `${logDetail.firstTokenMs}ms` : '-' }}
           <!-- 拆开看慢在哪：账号准备（刷 token / 查 profile）、上游接收请求、模型出第一个字 -->
           <!-- 记录的是从请求开始的时间点，这里换算成三段各自的耗时，相加正好等于首字 -->
@@ -2207,26 +1983,26 @@ onUnmounted(() => stop?.())
             （{{ firstTokenSegments(logDetail) }}）
           </span>
         </a-descriptions-item>
-        <a-descriptions-item label="输入类型">{{ inputLabel(logDetail) }}</a-descriptions-item>
-        <a-descriptions-item label="输出类型">{{ outputLabel(logDetail) }}</a-descriptions-item>
+        <a-descriptions-item label="Input type">{{ inputLabel(logDetail) }}</a-descriptions-item>
+        <a-descriptions-item label="Output type">{{ outputLabel(logDetail) }}</a-descriptions-item>
         <a-descriptions-item label="Token">
-          入 {{ logDetail.inputTokens ?? '-' }} / 出 {{ logDetail.outputTokens ?? '-' }}
+          In {{ logDetail.inputTokens ?? '-' }} / out {{ logDetail.outputTokens ?? '-' }}
         </a-descriptions-item>
-        <a-descriptions-item label="积分">
+        <a-descriptions-item label="Credits">
           {{ logDetail.credits != null ? formatCredits(logDetail.credits, true) : '-' }}
         </a-descriptions-item>
         <!-- 只看成功的：进行中还没收完事件，失败的没有完整响应，都不能下「没回报」的结论 -->
-        <a-descriptions-item v-if="logDetail.state === 'success'" label="上游回报模型" :span="2">
+        <a-descriptions-item v-if="logDetail.state === 'success'" label="Upstream model" :span="2">
           <template v-if="logDetail.upstreamModel && logDetail.upstreamModel !== 'auto'">
             <span class="mono">{{ logDetail.upstreamModel }}</span>
-            <span v-if="logDetail.kiroModel === 'auto'" class="muted">（auto 实际路由到的模型）</span>
+            <span v-if="logDetail.kiroModel === 'auto'" class="muted">(model selected by auto)</span>
           </template>
           <!-- 实测 Kiro 对 auto 要么不回 modelId，要么原样回一个 "auto"，都拿不到具体模型 -->
           <span v-else class="muted">
-            {{ logDetail.upstreamModel ? '上游只回报了 auto，没有给出具体模型' : '上游没有回报具体模型' }}
+            {{ logDetail.upstreamModel ? 'Upstream reported auto without a specific model' : 'Upstream did not report a specific model' }}
           </span>
         </a-descriptions-item>
-        <a-descriptions-item label="上游端点" :span="2">
+        <a-descriptions-item label="Upstream endpoint" :span="2">
           <template v-if="logDetail.endpoint">
             {{ endpointName(logDetail.endpoint) }}
             <span class="mono muted">（{{ logDetail.endpoint }}）</span>
@@ -2234,33 +2010,33 @@ onUnmounted(() => stop?.())
           <span v-else class="muted">-</span>
         </a-descriptions-item>
         <!-- 和「记录流事件」写进系统日志的汇总同一份数据，不开那个开关也能在这里看到 -->
-        <a-descriptions-item v-if="streamDetail(logDetail)" label="流详情" :span="2">
+        <a-descriptions-item v-if="streamDetail(logDetail)" label="Stream details" :span="2">
           <span class="num">{{ streamDetail(logDetail) }}</span>
         </a-descriptions-item>
         <!-- 独占最后一行（标签 + 3 格值）：显示完整密钥而不是名称，名称可改、可能重名，认不准；排查时要能直接比对整串 -->
-        <a-descriptions-item label="使用 Key" :span="2">
+        <a-descriptions-item label="Key used" :span="2">
           <a-tooltip
             v-if="logDetail.keyValue"
-            :title="logDetail.keyName ? `「${logDetail.keyName}」· 点击复制` : '点击复制'"
+            :title="logDetail.keyName ? `「${logDetail.keyName}」· Click to copy` : 'Click to copy'"
           >
-            <a class="copy-owner mono" @click="copyText(logDetail.keyValue, 'API Key 已复制')">
+            <button type="button" class="copy-owner mono" @click="copyText(logDetail.keyValue, 'API key copied')">
               {{ logDetail.keyValue }}
-            </a>
+            </button>
           </a-tooltip>
           <span v-else-if="logDetail.keyName">{{ logDetail.keyName }}</span>
-          <span v-else class="muted">未带 Key（未开启强制校验时允许）</span>
+          <span v-else class="muted">No key provided (validation disabled)</span>
         </a-descriptions-item>
       </a-descriptions>
 
       <div v-if="logDetail?.retries.length" class="detail-block">
-        <div class="detail-title">重试过程</div>
+        <div class="detail-title">Retry history</div>
         <div v-for="(line, index) in logDetail.retries" :key="index" class="detail-line warn">
           {{ line }}
         </div>
       </div>
 
       <div v-if="logDetail?.error" class="detail-block">
-        <div class="detail-title">错误</div>
+        <div class="detail-title">Error</div>
         <div class="detail-line bad">{{ logDetail.error }}</div>
       </div>
 
@@ -2269,145 +2045,80 @@ onUnmounted(() => stop?.())
 </template>
 
 <style scoped>
-.proxy-page { display: flex; flex-direction: column; gap: 16px; }
-/* 无边框 a-card 默认带一层阴影，这里去掉，只保留描边 */
-.tool-card { border: 1px solid var(--kal-border); box-shadow: none; }
-.tool-row { display: flex; align-items: flex-start; gap: 16px; }
-.tool-main { flex: 1 1 auto; min-width: 0; }
+.proxy-page { width: 100%; min-width: 0; container: proxy-page / inline-size; color: var(--desk-text); }
+.proxy-page h2 { margin: 0; color: var(--desk-section-ink); font-family: var(--desk-display-font); font-size: clamp(19px,1.55vw,22px); font-weight: 680; font-stretch: 110%; font-synthesis: none; letter-spacing: 0; line-height: 1.35; overflow-wrap: break-word; text-shadow: 0 0 7px var(--desk-section-glow); }
+.risk-disclosure { border-inline-start: 2px solid var(--ant-color-warning, #af7223); padding-inline-start: 14px; margin-bottom: 24px; }
+.risk-head, .service-head, .log-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; }
+.proxy-page .risk-head h2 { font-family: inherit; font-size: 14px; font-weight: 600; font-stretch: normal; letter-spacing: 0; color: var(--desk-text); text-shadow: none; }
+.risk-notes { padding-inline-start: 17px; margin: 7px 0 0; max-width: 100ch; color: var(--desk-secondary); font-size: 12.5px; line-height: 1.6; }
+.risk-notes li + li { margin-top: 3px; }
+.inline-action, .key-copy, button.copy-owner { padding: 0; background: none; border: 0; color: var(--desk-accent); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.inline-action:hover, .key-copy:hover { text-decoration: underline; }
+.inline-action:focus-visible, .key-copy:focus-visible, button.copy-owner:focus-visible, .pane-content:focus-visible { outline: 2px solid var(--desk-accent); outline-offset: 2px; }
+.service-overview { padding-bottom: 23px; }
+.service-head { align-items: center; }
+.service-state { margin: 3px 0 0; color: var(--desk-secondary); font-size: 13px; }
+.service-error { color: var(--ant-color-error, #b6394e); }
+.service-data { margin: 16px 0 0; }
+.service-row { display: grid; grid-template-columns: minmax(110px, .4fr) minmax(230px, 1.7fr) minmax(180px, .9fr); gap: 4px 20px; align-items: baseline; border-top: 1px solid var(--desk-line); padding: 12px 0; }
+.service-row dt, .config-row h3 { margin: 0; color: var(--desk-text); font-size: 14px; font-weight: 550; }
+.service-row dd { min-width: 0; margin: 0; }
+.protocol-row { display: grid; grid-template-columns: 64px minmax(0, max-content) max-content; gap: 4px 12px; align-items: baseline; }
+.protocol-row + .protocol-row { margin-top: 4px; }
+.protocol-row > span, .key-count, .lan-note { color: var(--desk-secondary); font-size: 12px; }
+.lan-note, .key-count { display: block; margin-top: 4px; }
+.service-data code, .key-copy { font: 13px/1.6 ui-monospace, Consolas, monospace; color: var(--desk-text); overflow-wrap: anywhere; }
+.key-copy { border-bottom: 1px dashed var(--desk-muted); }
+.service-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px 14px; }
+.service-actions :deep(.ant-btn-link) { padding: 0; line-height: 1.45; height: auto; }
+.pane-content { min-width: 0; }
+.config-group, .client-group, .activity-group { padding: 26px 0 10px; }
+.config-group h2, .client-group h2, .activity-group h2 { margin-bottom: 10px; }
+.config-row { display: grid; grid-template-columns: minmax(136px, .4fr) minmax(0, 2.6fr); gap: 6px 20px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--desk-line); }
+.field-controls { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 7px 10px; font-size: 13px; }
+.field-controls :deep(.ant-select), .field-controls :deep(.ant-cascader-picker) { max-width: 100%; }
+.field-controls .field-hint, .field-sub { flex: 1 1 100%; }
+.field-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.field-hint, .section-note { color: var(--desk-secondary); font-size: 12.5px; line-height: 1.6; }
+.field-hint { max-width: 95ch; }
+.section-note { margin: 4px 0 12px; overflow-wrap: anywhere; }
+.client-group + .client-group, .activity-group + .activity-group { border-top: 1px solid var(--desk-line); }
+.table-scroll { width: 100%; overflow-x: auto; }
+.client-table, .usage-table { border-collapse: collapse; width: 100%; text-align: left; }
+.client-table th, .usage-table th, .client-table td, .usage-table td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--desk-line); }
+.client-table th, .usage-table th { color: var(--desk-muted); font-size: 12px; font-weight: 500; }
+.client-table td, .usage-table td { font-size: 13px; overflow-wrap: anywhere; }
+.client-table th:first-child { width: 40%; }
+.client-table th:nth-child(2) { width: 30%; }
+.client-name { font-weight: 550; }
+.client-status { color: var(--desk-secondary); }
+.log-head { align-items: center; }
+.log-head h2 { margin: 0; }
+.log-head :deep(.ant-space) { flex-wrap: wrap; }
+.traffic-totals { display: flex; flex-wrap: wrap; gap: 12px clamp(20px, 3vw, 46px); margin: 8px 0 18px; padding: 12px 0; border-block: 1px solid var(--desk-line); }
+.traffic-totals dt { color: var(--desk-secondary); font-size: 12px; }
+.traffic-totals dd { margin: 2px 0 0; color: var(--desk-text); font-size: 17px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.log-state { font-weight: 550; }
+.log-time { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+@container proxy-page (max-width: 780px) {
+  .service-row { grid-template-columns: minmax(90px, .4fr) minmax(0, 1.6fr); }
+  .service-actions { grid-column: 2; justify-content: flex-start; }
+}
+@container proxy-page (max-width: 560px) {
+  .service-row, .config-row { grid-template-columns: 1fr; }
+  .service-actions { grid-column: auto; }
+  .protocol-row { grid-template-columns: 52px minmax(0, max-content) max-content; }
+}
+
 /* 启动前风险确认：标题用警示色，要点压成三条，不重复页面顶部那份细则 */
 .start-risk-title { color: var(--ant-color-error, #ff4d4f); }
 .start-risk-list { margin: 4px 0 0; padding-left: 18px; line-height: 1.8; font-size: 13px; }
-.tool-title { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; font-size: 16px; }
-.tool-desc { margin-top: 8px; font-size: 13px; }
-.tool-hint { margin-top: 10px; color: var(--kal-muted); font-size: 12px; line-height: 1.7; }
-.card-title { font-size: 15px; }
-.card-title .muted { font-size: 12px; font-weight: 400; }
-
-/* 风险提示：整个模块最上面，红底，条目式列开 */
-/* 在页面顶层，间距交给 .proxy-page 的 gap */
-/* 和下面卡片的间距不单独设，统一用 .proxy-page 的 gap，与卡片之间一致 */
-.risk-alert { border-radius: 10px; }
-.risk-alert :deep(.ant-alert-action) { margin-left: 12px; }
-.risk-toggle { padding: 0 4px; font-size: 12px; }
-.risk-alert :deep(.ant-alert-message) { font-weight: 600; }
-/*
- * 序号用「1、2、3、」：list-style 的 decimal 只能出「1.」，
- * 所以关掉自带标记，用计数器自己画，并用悬挂缩进让折行和正文对齐。
- */
-.risk-list {
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: risk;
-  font-size: 12px;
-  line-height: 1.85;
-}
-.risk-list li {
-  position: relative;
-  padding-left: 22px;
-  counter-increment: risk;
-}
-.risk-list li::before {
-  content: counter(risk) '、';
-  position: absolute;
-  left: 0;
-  font-weight: 600;
-}
-.risk-list li + li { margin-top: 2px; }
-
-/*
- * 地址区：「本地反代 URL」和「API Key」两块并排，结构一样——
- * 上面一行标题 + 右侧文字按钮，下面是内容。
- */
-.addr-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 10px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--kal-border);
-}
-.key-block {
-  display: flex;
-  flex-direction: column;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--kal-block-bg);
-  font-size: 12px;
-}
-.key-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
-.key-count { font-size: 11px; }
-.key-actions { display: inline-flex; gap: 2px; margin-left: auto; }
-/* 文字按钮宽度随文字，不能定死：定成图标按钮的 22px 会让几个按钮叠在一起 */
-.key-block :deep(.ant-btn) { height: 22px; padding: 0; }
-.key-value { margin-top: 6px; font-size: 13.5px; font-weight: 600; word-break: break-all; }
-.mini-tag { margin: 0; font-size: 11px; line-height: 17px; }
-
-/*
- * 两行地址对齐：外层定三列（标签 / 地址 / 复制），每一行用 subgrid 继承这三列。
- * 这样标签列宽度 = 两个标签里较长的那个，不用写死一个像素值——
- * 写死的话换字体、改文案都会重新错位。行本身还是一个盒子，分隔线照样画得出来。
- */
-.addr-list {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) auto;
-  column-gap: 6px;
-  margin-top: 2px;
-}
-.addr-row {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  padding: 5px 0;
-}
-.addr-row + .addr-row { border-top: 1px solid var(--kal-border); }
-.addr-value { min-width: 0; font-weight: 600; word-break: break-all; }
-
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.stat-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 8px;
-  border-radius: 10px;
-  background: var(--kal-block-bg);
-  font-size: 12px;
-}
-.stat-num { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.stat-num small { font-size: 11px; }
-.stat-num.ok { color: #52c41a; }
-.stat-num.bad { color: #ff4d4f; }
-/* 窄窗口下排成两排各三个，一排六个会把数字挤到换行 */
-@media (max-width: 1100px) {
-  .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-/* 参数表单：每行一组，标签定宽，控件后跟灰色说明 */
-.form-grid { display: flex; flex-direction: column; gap: 14px; }
-.field { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
-.field-label { flex: 0 0 76px; font-weight: 600; }
-.field-hint { flex: 1 1 100%; margin-left: 84px; font-size: 12px; line-height: 1.7; }
-/* 字段的第二行控件：与 field-hint 同样从标签右侧对齐 */
-.field-sub { flex: 1 1 100%; margin-left: 84px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-/* 同一行里并排几个开关；说明藏进标签的悬停提示，行里只留名字 */
 .switch-item { display: inline-flex; align-items: center; gap: 6px; margin-right: 18px; }
 .switch-label { cursor: help; border-bottom: 1px dashed var(--kal-border); }
 /* 级联选择器自己是 flex:1，外面包一层给它一个确定的宽度 */
 .model-picker { display: flex; width: 420px; max-width: 100%; }
 .field-hint.warn { color: #d48806; }
 /* 地址 / Key 块里的文字按钮：去掉 link 按钮的内边距，按钮之间用 gap 隔开 */
-.text-actions { display: inline-flex; align-items: center; gap: 12px; }
-.text-actions :deep(.ant-btn),
-.text-btn { padding: 0; height: auto; }
-/* 说明文字里可点击复制的邮箱：沿用说明的颜色，悬停才显示为链接 */
-/* 下划线用浅色：跟着文字色会是纯黑，太抢眼；悬停时再变成主题色 */
 .copy-owner { color: inherit; border-bottom: 1px dashed var(--kal-muted); }
 .copy-owner:hover { color: var(--kal-primary); border-bottom-color: var(--kal-primary); }
 /*
@@ -2431,96 +2142,10 @@ onUnmounted(() => stop?.())
   background: color-mix(in srgb, var(--kal-primary) 12%, transparent);
   outline: none;
 }
-.cd-title .mini-tag { margin-left: 6px; }
+.cd-title .quiet-state { margin-left: 6px; color: var(--desk-secondary); font-weight: 400; }
 
-.client-group + .client-group { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--kal-border); }
-.client-group-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
-.client-group-title { font-size: 13px; font-weight: 600; }
-.client-group-hint { font-size: 12px; }
-
-/* 客户端卡片：左图标右文字，圆角包裹，整块可点 */
-.client-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(305px, 1fr));
-  gap: 10px;
-}
-.client-tile {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--kal-border);
-  border-radius: 12px;
-  background: var(--kal-block-bg);
-  cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
-}
-.client-tile:hover,
-.client-tile:focus-visible {
-  border-color: var(--kal-primary);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 6%);
-  outline: none;
-  transform: translateY(-1px);
-}
-/* 已接入的用主色描边，一眼扫得出哪些通了 */
-.client-tile.applied { border-color: color-mix(in srgb, #52c41a 45%, transparent); }
-.client-tile.off { opacity: 0.68; }
-.tile-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  background: var(--kal-card-bg, rgba(255, 255, 255, 0.55));
-}
-/*
- * 右边这一栏占满卡片剩余宽度（flex: 1），标题和链接都按整宽排、超出省略。
- * 角标只压在第一行的右上角，所以只给标题那一行留出角标的宽度；
- * 不要给整张卡片右侧留白，否则链接那一行也会被白白吃掉一截。
- */
-.tile-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 3px; min-width: 0; }
-.tile-head { display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 44px; }
-.tile-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-}
 .listen-form { margin-top: 8px; }
 .listen-hosts { display: flex; flex-direction: column; gap: 8px; }
-/*
- * 状态角标贴死在卡片右上角，不留间距。
- * 定位参照的是卡片的内边距盒（在 1px 边框里面），所以 0/0 正好落在边框内侧；
- * 右上圆角取 11px = 卡片 12px 圆角减去 1px 边框，和卡片的弧线严丝合缝，
- * 左下给一个小圆角，看起来像从角上长出来的标签。
- */
-.tile-badge {
-  position: absolute;
-  top: 0;
-  right: 0;
-  margin: 0;
-  padding: 0 8px;
-  border-radius: 0 11px 0 8px;
-  font-size: 11px;
-  line-height: 20px;
-}
-/* 必须是 block：text-overflow 在 inline-flex 上不生效，长链接会被硬切、没有省略号 */
-.tile-site {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--kal-muted);
-  font-size: 12px;
-}
-
-/* 普通单选框，每项用圆角边框包成一块、彼此留间隔；选中项边框与底色跟随主题色 */
 .boxed-radio {
   display: inline-flex;
   flex-wrap: wrap;
@@ -2544,7 +2169,7 @@ onUnmounted(() => stop?.())
 /* 客户端详情弹窗 */
 .client-detail { display: flex; flex-direction: column; gap: 12px; }
 .cd-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.cd-top :deep(.ant-tag) { margin: 0; }
+.cd-top .quiet-state { color: var(--desk-secondary); }
 /* 官网 tag：外观交给 a-tag，这里只补可点击的手势、悬停色和长网址省略 */
 .cd-site {
   cursor: pointer;
@@ -2670,7 +2295,7 @@ onUnmounted(() => stop?.())
 .client-path :deep(.ant-btn-link) { padding: 0 4px; height: 20px; font-size: 12px; }
 
 /* 日志表：留表头，去掉所有分隔线，整行可点开详情 */
-.log-card :deep(.ant-card-body) { padding-top: 12px; }
+
 .empty { padding: 18px 0; text-align: center; font-size: 13px; }
 .log-table :deep(.ant-table) { background: transparent; font-size: 12px; }
 .log-table :deep(.ant-table-thead > tr > th) {
@@ -2683,7 +2308,7 @@ onUnmounted(() => stop?.())
 }
 /* 表头列之间那道竖线 */
 .log-table :deep(.ant-table-thead > tr > th::before) { display: none !important; }
-.log-table :deep(.ant-table-tbody > tr > td) { border-bottom: none; }
+.log-table :deep(.ant-table-tbody > tr > td) { border-bottom: 1px solid var(--desk-line); }
 .log-table :deep(.ant-table-tbody > tr) { cursor: pointer; }
 .log-table :deep(.ant-table-tbody > tr.log-tr.error > td) {
   background: color-mix(in srgb, #ff4d4f 6%, transparent);
@@ -2693,9 +2318,6 @@ onUnmounted(() => stop?.())
 .log-effort { color: var(--kal-primary); font-weight: 600; }
 .num { font-variant-numeric: tabular-nums; }
 
-.usage-list { display: flex; flex-direction: column; gap: 6px; }
-.usage-row { display: flex; align-items: center; gap: 12px; font-size: 12.5px; }
-.usage-email { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .credit { color: var(--kal-primary); font-weight: 600; }
 .warn { color: #d48806; }
 .bad { color: #ff4d4f; }

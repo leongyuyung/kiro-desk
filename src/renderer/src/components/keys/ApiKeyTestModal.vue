@@ -49,7 +49,7 @@ const {
   toCascader: (list) => list,
   onChunk: (handler) => window.api.onKeyChatChunk(handler),
   cancelRequest: (id) => void window.api.cancelKeyChatTest(id),
-  okLabel: 'API Key 可用'
+  okLabel: 'API key works'
 })
 
 const open = computed(() => !!props.keyEntry)
@@ -76,7 +76,7 @@ async function loadModels(): Promise<void> {
       // 写入列表并校正已选模型 / 档位
       applyModels(response.data)
     } else {
-      modelsError.value = response.error || '官方没有返回任何可用模型'
+      modelsError.value = response.error || 'Kiro returned no available models'
     }
   } catch (cause) {
     modelsError.value = errorMessage(cause)
@@ -116,7 +116,7 @@ async function start(): Promise<void> {
       result.value = response.data
       keysStore.applyChatResult(target.id)
     } else {
-      error.value = response.error || '测试失败'
+      error.value = response.error || 'Test failed'
       // 用户主动中止不算测活结论：主进程也没落库，卡片不能因此标成异常
       const cancelled = rawTrace.value?.attempts.at(-1)?.outcome === 'cancelled'
       if (!cancelled) keysStore.applyChatResult(target.id, error.value)
@@ -138,27 +138,27 @@ function close(): void {
 <template>
   <a-modal :open="open" width="640px" :footer="null" @cancel="close">
     <template #title>
-      <span class="title"><SendOutlined />API Key 在线测活</span>
+      <span class="title">Test API key</span>
     </template>
 
     <a-alert
       type="info"
       show-icon
-      :message="`当前 API Key：${label}`"
+      :message="`API key ${label}`"
       style="margin-bottom: 16px"
     />
 
     <div v-if="modelsLoading" class="stage">
       <a-spin size="large" />
-      <span class="muted">正在从 Kiro 官方拉取该 Key 可用的模型…</span>
+      <span class="muted">Loading models available for this key…</span>
     </div>
     <div v-else-if="modelsError" class="stage">
-      <a-result status="error" title="模型列表拉取失败" :sub-title="modelsError">
+      <a-result status="error" title="Could not load models" :sub-title="modelsError">
         <template #extra>
           <a-space>
-            <a-button @click="close">关闭</a-button>
+            <a-button @click="close">Close</a-button>
             <a-button type="primary" @click="loadModels">
-              <template #icon><SyncOutlined /></template>重试
+              <template #icon><SyncOutlined /></template>Try again
             </a-button>
           </a-space>
         </template>
@@ -168,7 +168,7 @@ function close(): void {
     <template v-else>
       <a-form layout="vertical">
         <!-- 标题带上模型数量：一眼看出这个 Key 拉到了几个主模型（不含二级档位） -->
-        <a-form-item :label="`模型（${models.length}个）`">
+        <a-form-item :label="`Models (${models.length})`">
           <div class="model-row">
             <ModelCascader
               :models="cascaderModels"
@@ -176,12 +176,12 @@ function close(): void {
               :disabled="running"
               @change="selection = $event"
             />
-            <a-tooltip title="重新拉取模型列表">
+            <a-tooltip title="Reload models">
               <a-button :disabled="running" @click="loadModels"><template #icon><SyncOutlined /></template></a-button>
             </a-tooltip>
           </div>
         </a-form-item>
-        <a-form-item label="发送内容">
+        <a-form-item label="Message">
           <a-textarea v-model:value="input" :rows="3" :disabled="running" />
         </a-form-item>
       </a-form>
@@ -190,7 +190,7 @@ function close(): void {
         :output="output"
         :running="running"
         :raw="rawTrace"
-        :hint="running ? '等待模型返回…' : '点击“开始测试”后，这里会实时显示流式回复'"
+        :hint="running ? 'Waiting for the model…' : 'Start the test to see the reply stream here.'"
       />
 
       <a-alert v-if="result" type="success" style="margin-top: 12px" :message="resultSummary" />
@@ -206,10 +206,10 @@ function close(): void {
       </a-alert>
 
       <a-space style="width: 100%; justify-content: flex-end; margin-top: 16px">
-        <a-button @click="close">关闭</a-button>
-        <a-button v-if="running" danger @click="cancel"><template #icon><StopOutlined /></template>中止</a-button>
+        <a-button @click="close">Close</a-button>
+        <a-button v-if="running" danger @click="cancel"><template #icon><StopOutlined /></template>Stop</a-button>
         <a-button v-else type="primary" :disabled="!ready" @click="start">
-          <template #icon><SendOutlined /></template>开始测试
+          <template #icon><SendOutlined /></template>Start test
         </a-button>
       </a-space>
     </template>

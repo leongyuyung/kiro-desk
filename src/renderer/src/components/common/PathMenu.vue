@@ -12,7 +12,7 @@ const props = defineProps<{ path: string }>()
 const emit = defineEmits<{ reveal: [] }>()
 
 function onMenu({ key }: { key: string | number }): void {
-  if (key === 'copy') copyText(props.path, '路径已复制')
+  if (key === 'copy') copyText(props.path, 'Path copied')
   else emit('reveal')
 }
 </script>
@@ -24,11 +24,11 @@ function onMenu({ key }: { key: string | number }): void {
       <a-menu @click="onMenu">
         <a-menu-item key="copy">
           <template #icon><CopyOutlined /></template>
-          复制路径
+          Copy path
         </a-menu-item>
         <a-menu-item key="reveal">
           <template #icon><FolderOpenOutlined /></template>
-          打开所在目录
+          Open folder
         </a-menu-item>
       </a-menu>
     </template>

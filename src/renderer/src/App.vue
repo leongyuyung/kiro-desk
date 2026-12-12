@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Modal } from 'ant-design-vue'
-import zhCN from 'ant-design-vue/es/locale/zh_CN'
+import enUS from 'ant-design-vue/es/locale/en_US'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppTitleBar from '@/components/layout/AppTitleBar.vue'
 import AppTopNav from '@/components/layout/AppTopNav.vue'
@@ -32,12 +32,12 @@ function confirmQuit(): void {
   if (quitConfirmOpen) return
   quitConfirmOpen = true
   Modal.confirm({
-    title: '退出 Kiro Manager Lite',
-    content: '退出后自动刷新与 IDE 主动续期都会停止，托盘图标也会一起关闭。',
-    okText: '退出',
+    title: 'Quit Kiro Desk',
+    content: 'Quitting stops automatic refresh, IDE credential renewal, and the system tray.',
+    okText: 'Quit',
     // 实心红：okType: 'danger' 只是描边红，退出这种确认要更醒目
     okButtonProps: { type: 'primary', danger: true },
-    cancelText: '取消',
+    cancelText: 'Cancel',
     centered: true,
     onOk: () => void window.api.quitApp(),
     afterClose: () => {
@@ -67,6 +67,7 @@ onUnmounted(() => {
   offRenewal?.()
   offKeyGateway?.()
   keysStore.stopAutoRefresh()
+  updateStore.dispose()
 })
 
 onMounted(async () => {
@@ -102,7 +103,7 @@ watch(
 watch(
   () => settingsStore.appInfo?.version,
   (version) => {
-    document.title = version ? `Kiro Manager Lite v${version}` : 'Kiro Manager Lite'
+    document.title = version ? `Kiro Desk v${version}` : 'Kiro Desk'
   },
   { immediate: true }
 )
@@ -111,7 +112,7 @@ watch(
 <template>
   <a-config-provider
     :theme="settingsStore.themeConfig"
-    :locale="zhCN"
+    :locale="enUS"
     :component-size="settingsStore.settings.componentSize"
   >
     <!-- 左右布局：侧栏 + 内容并排；上下布局：顶部导航栏在上、内容在下 -->

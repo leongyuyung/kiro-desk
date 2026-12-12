@@ -65,8 +65,8 @@ export type AccountLoginAction = 'switch' | 'cli-login' | 'login-all' | 'logout'
 export type TokenState = 'valid' | 'expired'
 
 export const TOKEN_STATE_META: Record<TokenState, { text: string }> = {
-  valid: { text: '有效' },
-  expired: { text: '已过期' }
+  valid: { text: 'Valid' },
+  expired: { text: 'Expired' }
 }
 
 function tokenStateOf(account: Account, at: number): TokenState {
@@ -745,11 +745,11 @@ export const useAccountsStore = defineStore('accounts', () => {
     input: BuildInput
   ): Promise<{ ok: boolean; error?: string; account?: Account }> {
     const res = await window.api.verifyCredentials(input)
-    if (!res.success || !res.data) return { ok: false, error: res.error || '校验失败' }
+    if (!res.success || !res.data) return { ok: false, error: res.error || 'Validation failed' }
 
     const idp = (input.provider || 'BuilderId') as IdpType
     if (exists(res.data.email, res.data.userId, idp)) {
-      return { ok: false, error: `${res.data.email} 已存在` }
+      return { ok: false, error: `${res.data.email} already exists` }
     }
 
     const account = buildAccount(res.data, input)
@@ -818,7 +818,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     const target = new Set(ids.filter(Boolean))
     if (!target.size) return { changed: 0 }
     if (trashed && accounts.value.some((a) => target.has(a.id) && a.isActive)) {
-      return { changed: 0, error: 'IDE 当前正在使用的账号不能放入回收站，请先切换到其它账号' }
+      return { changed: 0, error: 'The active IDE account cannot be moved to trash. Switch accounts first.' }
     }
     const now = Date.now()
     let changed = 0
@@ -854,7 +854,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     const emails = accounts.value.filter((a) => removingSet.has(a.id)).map((a) => a.email)
     const res = await window.api.deleteAccounts(uniqueIds)
     if (!res.success || !res.data) {
-      return { removed: 0, error: res.error || '删除账号失败' }
+      return { removed: 0, error: res.error || 'Could not delete account' }
     }
     accounts.value = res.data.accounts.accounts ?? []
     activeAccountId.value = res.data.accounts.activeAccountId ?? null
@@ -871,14 +871,14 @@ export const useAccountsStore = defineStore('accounts', () => {
     const result: BatchResult = { success: 0, failed: 0, skipped: 0, messages: [], failedItems: [] }
     const valid = items.filter((i) => i.refreshToken)
     if (valid.length === 0) {
-      result.messages.push('没有解析到有效的 refreshToken')
+      result.messages.push('No valid refresh token found')
       return result
     }
 
     tasks.value.import = {
       ...idleTask('import-validation'),
       running: true,
-      label: '批量导入校验中',
+      label: 'Validating import',
       total: valid.length
     }
     const created: Account[] = []
@@ -913,14 +913,14 @@ export const useAccountsStore = defineStore('accounts', () => {
           if (!res.success || !res.data) {
             result.failed++
             result.failedItems?.push(item)
-            result.messages.push(`#${index + 1} ${item.email || ''} 校验失败：${res.error}`)
+            result.messages.push(`#${index + 1} ${item.email || ''} validation failed: ${res.error}`)
             return
           }
           const email = res.data.email || item.email || ''
           const key = `${email}|${idp}`
           if (exists(email, res.data.userId, idp) || createdKeys.has(key)) {
             result.skipped++
-            result.messages.push(`#${index + 1} ${email} 已存在，跳过`)
+            result.messages.push(`#${index + 1} ${email} already exists; skipped`)
             return
           }
           createdKeys.add(key)
@@ -948,7 +948,7 @@ export const useAccountsStore = defineStore('accounts', () => {
         } catch (e) {
           result.failed++
           result.failedItems?.push(item)
-          result.messages.push(`#${index + 1} 异常：${errorMessage(e)}`)
+          result.messages.push(`#${index + 1} Error: ${errorMessage(e)}`)
         } finally {
           tasks.value.import.done++
         }
@@ -1071,7 +1071,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     if (created.length) accounts.value = [...accounts.value, ...created]
     // 只新增了分组（账号全跳过）也要落盘，否则新分组下次启动就丢了
     if (created.length || groups.value.length !== groupsBefore) persist(true)
-    if (result.skipped) result.messages.push(`跳过 ${result.skipped} 个已存在的账号`)
+    if (result.skipped) result.messages.push(`Skipped ${result.skipped} existing accounts`)
     console.info(
       `[Account] 导入备份完成：新增 ${result.success}，跳过 ${result.skipped}，失败 ${result.failed}`
     )
@@ -1107,12 +1107,12 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   async function refreshToken(id: string): Promise<{ ok: boolean; error?: string; syncedToIde?: boolean }> {
     const account = get(id)
-    if (!account) return { ok: false, error: '账号不存在' }
+    if (!account) return { ok: false, error: 'Account not found' }
 
     const res = await window.api.refreshAccountToken(toPlain(account))
     if (!res.success || !res.data) {
       // 凭证被拒和网络异常要区分状态，但错误文案一律保留接口原始返回，便于排查
-      const raw = res.error || 'Token 刷新失败'
+      const raw = res.error || 'Token refresh failed'
       updateAccount(id, {
         status: isCredentialRejected(raw) ? 'expired' : 'error',
         lastError: raw,
@@ -1163,11 +1163,11 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   async function checkStatus(id: string): Promise<{ ok: boolean; error?: string }> {
     const account = get(id)
-    if (!account) return { ok: false, error: '账号不存在' }
+    if (!account) return { ok: false, error: 'Account not found' }
 
     const res = await window.api.checkAccountStatus(toPlain(account))
     if (!res.success || !res.data) {
-      const raw = res.error || '用量刷新失败'
+      const raw = res.error || 'Usage refresh failed'
       const credentialGone = !res.banned && isCredentialRejected(raw)
       updateAccount(id, {
         status: res.banned ? 'banned' : credentialGone ? 'expired' : 'error',
@@ -1259,7 +1259,7 @@ export const useAccountsStore = defineStore('accounts', () => {
   ): Promise<RefreshStepResult> {
     try {
       const res = await step()
-      return res.ok ? { ok: true } : { ok: false, error: res.error || '未知错误' }
+      return res.ok ? { ok: true } : { ok: false, error: res.error || 'Unknown error' }
     } catch (e) {
       return { ok: false, error: errorMessage(e) }
     }
@@ -1277,9 +1277,9 @@ export const useAccountsStore = defineStore('accounts', () => {
   }
 
   const BATCH_META = {
-    refresh: { type: 'account-key-refresh', label: '批量刷新密钥', log: 'key', lane: 'key' },
-    check: { type: 'account-usage-refresh', label: '批量刷新用量', log: 'usage', lane: 'usage' },
-    both: { type: 'account-full-refresh', label: '批量刷新密钥与积分', log: 'both', lane: 'key' }
+    refresh: { type: 'account-key-refresh', label: 'Refresh credentials', log: 'key', lane: 'key' },
+    check: { type: 'account-usage-refresh', label: 'Refresh usage', log: 'usage', lane: 'usage' },
+    both: { type: 'account-full-refresh', label: 'Refresh credentials and usage', log: 'both', lane: 'key' }
   } as const
 
   type BatchKind = keyof typeof BATCH_META
@@ -1421,7 +1421,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     id: string
   ): Promise<{ ok: boolean; error?: string; result?: SwitchAccountResult }> {
     const account = get(id)
-    if (!account) return { ok: false, error: '账号不存在' }
+    if (!account) return { ok: false, error: 'Account not found' }
 
     const res = await window.api.switchAccount(loginPayloadOf(account))
     if (!res.success || !res.data) {
@@ -1460,7 +1460,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     id: string
   ): Promise<{ ok: boolean; error?: string; result?: KiroCliLoginResult }> {
     const account = get(id)
-    if (!account) return { ok: false, error: '账号不存在' }
+    if (!account) return { ok: false, error: 'Account not found' }
 
     const res = await window.api.loginKiroCli(loginPayloadOf(account))
     if (!res.success || !res.data) {
@@ -1485,7 +1485,7 @@ export const useAccountsStore = defineStore('accounts', () => {
   async function restartKiroIde(): Promise<{ ok: boolean; message: string }> {
     const res = await window.api.restartKiroIde()
     if (!res.success || !res.data) {
-      return { ok: false, message: res.error || '重启 Kiro IDE 失败' }
+      return { ok: false, message: res.error || 'Could not restart Kiro IDE' }
     }
     return { ok: res.data.started, message: res.data.message }
   }

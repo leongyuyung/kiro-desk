@@ -29,7 +29,7 @@ async function fetchModels(): Promise<void> {
   error.value = ''
   try {
     models.value = await props.load()
-    if (!models.value.length) error.value = '官方没有返回任何可用模型'
+    if (!models.value.length) error.value = 'No models returned'
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
@@ -80,19 +80,19 @@ const cards = computed(() =>
     <template #title>
       <span class="title">
         <BranchesOutlined />
-        可用模型
+        Available models
         <span class="muted subject" :title="props.subject">{{ props.subject }}</span>
-        <a-tag v-if="!loading && !error" color="blue" :bordered="false">{{ models.length }} 个</a-tag>
+        <a-tag v-if="!loading && !error" color="blue" :bordered="false">{{ models.length }} models</a-tag>
       </span>
     </template>
 
     <div v-if="loading" class="stage">
       <a-spin size="large" />
-      <span class="muted">正在向 Kiro 官方查询可用模型…</span>
+      <span class="muted">Fetching available models from Kiro…</span>
     </div>
     <!-- 出错时只说明原因，重试按钮统一放在底部 footer -->
     <div v-else-if="error" class="stage">
-      <a-result status="error" title="查询失败" :sub-title="error" />
+      <a-result status="error" title="Request failed" :sub-title="error" />
     </div>
     <div v-else class="grid">
       <!--
@@ -108,17 +108,17 @@ const cards = computed(() =>
             <div class="card-name">{{ card.name }}</div>
             <div class="card-id mono">{{ card.id }}</div>
           </div>
-          <span class="rate" :class="`tone-${card.tone}`" title="积分倍率">{{ card.rate }}</span>
+          <span class="rate" :class="`tone-${card.tone}`" title="Credit multiplier">{{ card.rate }}</span>
         </div>
 
         <div class="specs">
           <div class="spec">
-            <span class="spec-label">输入</span>
+            <span class="spec-label">Input</span>
             <span class="spec-value">{{ card.input }}</span>
           </div>
           <span class="spec-sep" />
           <div class="spec">
-            <span class="spec-label">输出</span>
+            <span class="spec-label">Output</span>
             <span class="spec-value">{{ card.output }}</span>
           </div>
         </div>
@@ -128,10 +128,10 @@ const cards = computed(() =>
           档位个数各模型不同，平铺会让卡片高度参差不齐；收进下拉后每张卡都是同一行高。
         -->
         <div class="efforts">
-          <span class="efforts-label">推理档位</span>
+          <span class="efforts-label">Reasoning levels</span>
           <a-dropdown v-if="card.efforts.length" placement="bottomRight" :trigger="['hover']">
             <span class="effort-count">
-              {{ card.efforts.length }} 个档位
+              {{ card.efforts.length }} levels
               <DownOutlined class="effort-arrow" />
             </span>
             <template #overlay>
@@ -141,23 +141,23 @@ const cards = computed(() =>
                     <span>{{ level }}</span>
                     <!-- 上游标注的默认档位 -->
                     <a-tag v-if="level === card.defaultEffort" color="processing" :bordered="false" class="effort-default">
-                      默认
+                      Default
                     </a-tag>
                   </span>
                 </a-menu-item>
               </a-menu>
             </template>
           </a-dropdown>
-          <span v-else class="effort-none">不支持</span>
+          <span v-else class="effort-none">Not supported</span>
         </div>
       </div>
     </div>
 
     <template #footer>
-      <a-button @click="emit('close')">关闭</a-button>
+      <a-button @click="emit('close')">Close</a-button>
       <a-button type="primary" :loading="loading" @click="fetchModels">
         <template v-if="!loading" #icon><ReloadOutlined /></template>
-        重新获取
+        Refresh
       </a-button>
     </template>
   </a-modal>

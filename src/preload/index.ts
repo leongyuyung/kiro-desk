@@ -175,11 +175,13 @@ const api = {
   getUpdateProgress: () => invoke('app:update-progress'),
   downloadUpdate: (version: string) => invoke('app:update-download', version),
   cancelUpdate: () => invoke('app:update-cancel'),
-  installUpdate: () => invoke('app:update-install'),
+  installUpdate: (version: string) => invoke('app:update-install', version),
   onUpdateProgress: (handler: (progress: unknown) => void) => subscribe('update:progress', handler),
 
   // 常用工具：Kiro Agent 权限
   getShellAutoApproveStatus: () => invoke('tools:shell-approve-status'),
+  getModelRetryStatus: () => invoke('tools:model-retry-status'),
+  setModelRetry: (enabled: boolean, maxRetries: number) => invoke('tools:model-retry-set', enabled, maxRetries),
   enableShellAutoApprove: () => invoke('tools:shell-approve-enable'),
   disableShellAutoApprove: () => invoke('tools:shell-approve-disable'),
   revealShellApproveTarget: (kind: 'trustedCommands' | 'permissionsYaml') =>

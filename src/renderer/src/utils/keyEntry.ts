@@ -5,6 +5,8 @@ import { normalizeSubscriptionType } from '@shared/subscription'
 import { keyIssueOf } from '@shared/refreshPolicy'
 import type { KeyEntry, KeyStatus, SubscriptionType } from '@shared/types'
 
+export type GatewayHistoryMetric = 'requests' | 'successRate' | 'credits'
+
 /** 已用 / 总额度，夹在 0..1；没查到过额度时为 0 */
 export function keyUsageRatio(entry: KeyEntry): number {
   if (!entry.totalCredits || !Number.isFinite(entry.totalCredits)) return 0

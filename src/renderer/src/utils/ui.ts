@@ -53,7 +53,7 @@ export function confirmDanger(options: {
 }): void {
   const { okButtonProps, ...rest } = options
   Modal.confirm({
-    cancelText: '取消',
+    cancelText: 'Cancel',
     ...(okButtonProps ? { okButtonProps } : { okType: 'danger' }),
     ...rest
   })
@@ -78,7 +78,7 @@ export function confirmDelete(options: {
 }): void {
   const { onTrash, ...rest } = options
   if (!onTrash) {
-    confirmDanger({ ...rest, okText: '确认删除', okButtonProps: { type: 'primary', danger: true } })
+    confirmDanger({ ...rest, okText: 'Delete', okButtonProps: { type: 'primary', danger: true } })
     return
   }
 
@@ -112,13 +112,13 @@ export function confirmDelete(options: {
               disabled: deleting.value,
               onClick: () => void run(trashing, onTrash)
             },
-            { icon: () => h(RestOutlined), default: () => '放入回收站' }
+            { icon: () => h(RestOutlined), default: () => 'Move to trash' }
           ),
           h('span', { style: 'flex:1' }),
           h(
             Button,
             { disabled: deleting.value || trashing.value, onClick: () => instance?.destroy() },
-            { default: () => '取消' }
+            { default: () => 'Cancel' }
           ),
           h(
             Button,
@@ -129,7 +129,7 @@ export function confirmDelete(options: {
               disabled: trashing.value,
               onClick: () => void run(deleting, rest.onOk)
             },
-            { default: () => '确认删除' }
+            { default: () => 'Delete' }
           )
         ])
     }
@@ -150,11 +150,11 @@ export function confirmDelete(options: {
 /** API Key 设为当前：普通 primary 确认，label 必须由调用方按隐私设置处理。 */
 export function confirmUseApiKey(label: string, onOk: () => Promise<unknown>): void {
   Modal.confirm({
-    title: '使用此 API Key（设为当前）',
-    content: `确认使用 ${label} 并设为当前 API Key？`,
-    okText: '设为当前',
+    title: 'Use this API key',
+    content: `Use ${label} as the current API key?`,
+    okText: 'Set current',
     okType: 'primary',
-    cancelText: '取消',
+    cancelText: 'Cancel',
     onOk
   })
 }

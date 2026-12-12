@@ -11,7 +11,7 @@ import { withDefaultEffort, type CascaderModel } from '@/utils/models'
 import { buildModelRequestFields, type ModelEffort } from '@shared/modelSchema'
 import type { ChatRawTrace, ChatTestChunk, ChatTestResult } from '@shared/types'
 
-const DEFAULT_MESSAGE = '你的具体模型名称，以及当前具体时间，打印出来！'
+const DEFAULT_MESSAGE = 'State your exact model name and the current time.'
 
 interface ChatTestOptions<M> {
   /** 模型的 id 字段：账号拉回来的是 modelId，Key 拉回来的是 id */
@@ -115,11 +115,11 @@ export function useChatTest<M extends { effort?: ModelEffort }>(options: ChatTes
   function beginRun(requestPrefix: string): string | null {
     const text = input.value.trim()
     if (!text) {
-      message.warning('请输入要发送的内容')
+      message.warning('Enter a message')
       return null
     }
     if (!modelId.value) {
-      message.warning('请选择模型')
+      message.warning('Select a model')
       return null
     }
 
@@ -137,11 +137,11 @@ export function useChatTest<M extends { effort?: ModelEffort }>(options: ChatTes
     if (!r) return ''
     const parts = [
       `${options.okLabel}：${r.endpoint}`,
-      `首字 ${r.firstByteMs} ms`,
-      `总耗时 ${r.totalMs} ms`,
-      `共 ${r.text.length} 字`
+      `First token: ${r.firstByteMs} ms`,
+      `Total: ${r.totalMs} ms`,
+      `${r.text.length} characters`
     ]
-    if (r.thinkingChars) parts.push(`思考 ${r.thinkingChars} 字`)
+    if (r.thinkingChars) parts.push(`Reasoning: ${r.thinkingChars} characters`)
     return parts.join(' · ')
   })
 

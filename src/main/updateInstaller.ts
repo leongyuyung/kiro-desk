@@ -19,7 +19,6 @@ import { spawn } from 'child_process'
 import { createHash } from 'crypto'
 import { createReadStream, createWriteStream, existsSync, promises as fsp, constants as fsConstants } from 'fs'
 import type { Hash } from 'crypto'
-import { tmpdir } from 'os'
 import * as path from 'path'
 import { httpStream } from './net'
 import { resolveUpdateAsset } from './updater'
@@ -29,7 +28,7 @@ import { compareVersion } from '../shared/kiroVersion'
 import type { UpdateAsset, UpdateProgress } from '../shared/types'
 
 /** 下载目录：系统临时目录下单独一个子目录，启动时清掉上次的残留 */
-const UPDATE_DIR = path.join(tmpdir(), 'kiro-manager-lite-update')
+const UPDATE_DIR = path.join(app.getPath('userData'), 'updates')
 /** 连续这么久收不到数据就判定卡住，中断这次下载 */
 const STALL_TIMEOUT_MS = 60_000
 /** 进度推送间隔：每个分片都推会把 IPC 打满 */
@@ -44,6 +43,7 @@ let state: UpdateProgress = idleState()
 let controller: AbortController | null = null
 /** 校验通过、等待安装的文件 */
 let readyFile: string | null = null
+let readyAsset: UpdateAsset | null = null
 
 function idleState(): UpdateProgress {
   return { phase: 'idle', version: '', fileName: '', received: 0, total: 0, speed: 0 }
@@ -173,7 +173,7 @@ export function getUpdateProgress(): UpdateProgress {
 
 /** 文件名只允许常规字符，防止拼路径时被带出下载目录 */
 function safeFileName(name: string): string {
-  if (!/^[\w.-]+$/.test(name) || name.includes('..')) throw new Error('安装包文件名不合法')
+  if (!/^[\w.-]+$/.test(name) || name.includes('..')) throw new Error('Invalid installer filename.')
   return name
 }
 
@@ -182,9 +182,9 @@ function safeFileName(name: string): string {
  * 进度经 notify 推送；返回时 phase 为 ready / error / canceled 之一。
  */
 export async function downloadUpdate(version: string): Promise<UpdateProgress> {
-  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(version)) throw new Error('版本号不合法')
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(version)) throw new Error('Invalid update version.')
   if (state.phase === 'downloading' || state.phase === 'verifying') return state
-  if (state.phase === 'installing') throw new Error('正在安装更新')
+  if (state.phase === 'installing') throw new Error('An update is already being installed.')
   // 同一版本已经下好就不必再下
   if (state.phase === 'ready' && state.version === version && readyFile && existsSync(readyFile)) {
     notify(state)
@@ -192,6 +192,7 @@ export async function downloadUpdate(version: string): Promise<UpdateProgress> {
   }
 
   readyFile = null
+  readyAsset = null
   controller = new AbortController()
   const signal = controller.signal
   update({ ...idleState(), phase: 'downloading', version })
@@ -227,7 +228,7 @@ export async function downloadUpdate(version: string): Promise<UpdateProgress> {
 
   try {
     await cleanupDone
-    await fsp.mkdir(UPDATE_DIR, { recursive: true })
+    await fsp.mkdir(UPDATE_DIR, { recursive: true, mode: 0o700 })
     await removeOtherDownloads(fileName)
     const offset = await prepareResume(asset, version, target, partial)
     if (offset > 0) console.log(`[Update] 从 ${offset} / ${asset.size} 字节处继续下载`)
@@ -238,17 +239,18 @@ export async function downloadUpdate(version: string): Promise<UpdateProgress> {
     const stat = await fsp.stat(partial)
     if (stat.size !== asset.size) {
       discard = true
-      throw new Error(`下载的文件大小不对（${stat.size} / ${asset.size} 字节），可能下载不完整，请重试`)
+      throw new Error(`The download is incomplete (${stat.size} of ${asset.size} bytes). Try again.`)
     }
     if (hash !== asset.sha256) {
       discard = true
-      throw new Error('安装包校验失败（sha256 不一致），文件可能损坏或被篡改，已删除，请重试')
+      throw new Error('Installer verification failed. The damaged download was removed; try again.')
     }
     await fsp.rm(target, { force: true })
     await fsp.rename(partial, target)
     if (process.platform !== 'win32') await fsp.chmod(target, 0o755)
 
     readyFile = target
+    readyAsset = { ...asset }
     update({ phase: 'ready', received: asset.size })
     console.log(`[Update] 安装包已就绪：${target}`)
   } catch (error) {
@@ -298,7 +300,7 @@ async function streamToFile(asset: UpdateAsset, file: string, signal: AbortSigna
   }
 
   const headers: Record<string, string> = {
-    'User-Agent': `kiro-manager-lite/${app.getVersion()}`,
+    'User-Agent': `kiro-desk/${app.getVersion()}`,
     Accept: 'application/octet-stream'
   }
   if (offset > 0) headers.Range = `bytes=${offset}-`
@@ -315,7 +317,7 @@ async function streamToFile(asset: UpdateAsset, file: string, signal: AbortSigna
     }
     if (res.status === 206) start = offset
   }
-  if (!res.ok || !res.body) throw new Error(`下载失败：GitHub 返回 ${res.status}`)
+  if (!res.ok || !res.body) throw new Error(`GitHub download failed (HTTP ${res.status}).`)
 
   if (start > 0) await hashPrefix(file, start, hash)
   const out = createWriteStream(file, { flags: start > 0 ? 'a' : 'w' })
@@ -346,7 +348,7 @@ async function streamToFile(asset: UpdateAsset, file: string, signal: AbortSigna
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
-      if (signal.aborted) throw new Error('已取消')
+      if (signal.aborted) throw new Error('Download canceled.')
       armStall()
       hash.update(value)
       received += value.byteLength
@@ -365,12 +367,12 @@ async function streamToFile(asset: UpdateAsset, file: string, signal: AbortSigna
         update({ received, speed })
       }
     }
-    if (signal.aborted) throw new Error('已取消')
-    if (stalled) throw new Error('下载长时间没有进展，已中断，请检查网络或代理后重试')
+    if (signal.aborted) throw new Error('Download canceled.')
+    if (stalled) throw new Error('The download stalled. Check your network or proxy and try again.')
     update({ received })
   } catch (error) {
     if (stalled && !signal.aborted) {
-      throw new Error('下载长时间没有进展，已中断，请检查网络或代理后重试')
+      throw new Error('The download stalled. Check your network or proxy and try again.')
     }
     throw error
   } finally {
@@ -383,7 +385,7 @@ async function streamToFile(asset: UpdateAsset, file: string, signal: AbortSigna
 
 /** 取消正在进行的下载（已下的部分保留，下次同版本接着下）；已下好等待安装的，一并丢弃 */
 export async function cancelUpdate(): Promise<UpdateProgress> {
-  if (state.phase === 'installing') throw new Error('已开始安装，无法取消')
+  if (state.phase === 'installing') throw new Error('Installation has started and cannot be canceled.')
   if (controller) {
     controller.abort()
     return state
@@ -391,6 +393,7 @@ export async function cancelUpdate(): Promise<UpdateProgress> {
   if (readyFile) {
     await fsp.rm(readyFile, { force: true }).catch(() => undefined)
     readyFile = null
+    readyAsset = null
   }
   update({ ...idleState(), phase: 'canceled' })
   return state
@@ -424,7 +427,7 @@ function shWaitForExit(pid: number): string {
 
 /** macOS：pkg 固定装到 /Applications（见 electron-builder.yml），装完从那里重新打开 */
 function macScript(pkg: string): string {
-  const installed = '/Applications/Kiro Manager Lite.app'
+  const installed = '/Applications/Kiro Desk.app'
   /*
    * 安装器被取消、/Applications 里没有装上时，至少把已安装的那份打开。
    * 开发模式下「已安装的那份」是 node_modules 里的裸 Electron.app，打开它只会出现一个空的 Electron 窗口，
@@ -506,10 +509,10 @@ async function launchHelper(file: string): Promise<void> {
   }
   if (process.platform === 'linux') {
     const appImage = process.env.APPIMAGE
-    if (!appImage) throw new Error('当前不是以 AppImage 方式运行，无法自动替换，请前往 GitHub 手动下载')
+    if (!appImage) throw new Error('Automatic installation requires an AppImage. Visit GitHub to download an update.')
     // 替换要写 AppImage 所在目录；没权限就别退出应用
     await fsp.access(path.dirname(appImage), fsConstants.W_OK).catch(() => {
-      throw new Error(`没有写入 ${path.dirname(appImage)} 的权限，无法替换 AppImage，请手动更新`)
+      throw new Error(`Cannot write to ${path.dirname(appImage)}. Install the update manually.`)
     })
     // AppImage 运行时会自己重设这几个变量，旧值留着反而可能指向已卸载的挂载点
     for (const key of ['APPIMAGE', 'APPDIR', 'OWD', 'ARGV0']) delete env[key]
@@ -518,7 +521,7 @@ async function launchHelper(file: string): Promise<void> {
     await spawnDetached('/bin/sh', [script], env)
     return
   }
-  throw new Error('当前系统不支持应用内更新')
+  throw new Error('In-app installation is not supported on this platform.')
 }
 
 function spawnDetached(command: string, args: string[], env: NodeJS.ProcessEnv, verbatim = false): Promise<void> {
@@ -530,7 +533,7 @@ function spawnDetached(command: string, args: string[], env: NodeJS.ProcessEnv, 
       windowsVerbatimArguments: verbatim,
       env
     })
-    child.once('error', (error) => reject(new Error(`无法启动安装助手：${errorMessage(error)}`)))
+    child.once('error', (error) => reject(new Error(`Could not start the installer: ${errorMessage(error)}`)))
     child.once('spawn', () => {
       child.unref()
       resolve()
@@ -545,12 +548,34 @@ function spawnDetached(command: string, args: string[], env: NodeJS.ProcessEnv, 
  * 退出的是开发用的 Electron（electron-vite 随之结束），装的是正式版到 /Applications，
  * 装完打开的也是 /Applications 里的正式版，不是开发版。
  */
-export async function installUpdate(): Promise<{ quitting: boolean }> {
-  if (state.phase !== 'ready' || !readyFile || !existsSync(readyFile)) {
-    throw new Error('安装包还没有下载完成')
+let installingRequest: Promise<{ quitting: boolean }> | null = null
+export function installUpdate(version: string): Promise<{ quitting: boolean }> {
+  if (installingRequest) return Promise.reject(new Error('Installation is already being prepared.'))
+  if (state.phase !== 'ready' || !readyFile || !readyAsset || !existsSync(readyFile) || version !== state.version) {
+    return Promise.reject(new Error('The selected update has not finished downloading. Check for updates again.'))
+  }
+  const file = readyFile
+  const asset = { ...readyAsset }
+  update({ phase: 'installing' })
+  installingRequest = performInstallation(file, asset).catch(error => {
+    update({ phase: 'error', error: errorMessage(error) })
+    throw error
+  }).finally(() => { installingRequest = null })
+  return installingRequest
+}
+
+async function performInstallation(file: string, asset: UpdateAsset): Promise<{ quitting: boolean }> {
+  const info = await fsp.stat(file)
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
+  if (info.size !== asset.size || hash.digest('hex') !== asset.sha256) {
+    readyFile = null
+    readyAsset = null
+    update({ phase: 'error', error: 'The downloaded installer changed. Download the update again.' })
+    throw new Error('The downloaded installer changed. Download the update again.')
   }
   if (!app.isPackaged) console.warn('[Update] 开发模式：将真实退出并安装正式版')
-  await launchHelper(readyFile)
+  await launchHelper(file)
   update({ phase: 'installing' })
   console.log('[Update] 安装助手已启动，应用即将退出')
   // 留一点时间让界面收到「正在安装」再退出；before-quit 会置位退出标记，「最小化到托盘」不会拦下
