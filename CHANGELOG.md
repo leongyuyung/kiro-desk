@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.1.1] - 2026-12-12
+
+### Reliability fixes
+
+- Preserve account identity and newer credentials during concurrent refreshes, IDE account switches, delayed usage responses, deletion, and manual edits.
+- Share credential renewal across proxy and usage requests; retain rotated tokens when a follow-up usage query fails.
+- Enforce batch concurrency, skip automatic refresh for accounts in Trash, and prevent renewal loops with short-lived tokens.
+- Ignore old API-key region responses after a region change.
+- Keep cancellation active throughout streaming, apply ordinary request timeouts to body reads, and reject interrupted frames or incomplete tool arguments.
+- Discard unsent output before retrying, preserve reported consumption across search rounds and failed attempts, and keep gateway outcomes and reset statistics consistent.
+- Remove complete client keys from HTTP administrative logs.
+- Retain pending data after disk-write failures, validate backups, roll back failed imports, and recover background services after an import failure.
+- Preserve user permission edits, serialize configuration writes, and limit backup retention to files created by the application.
+- Handle installer disk-write failures and cancellation during verification.
+
+### Verification
+
+- Add 64 regression cases, bringing the suite to 124 passing tests, alongside 22 passing local integration scenarios.
+- Build Windows x64, macOS Apple Silicon and Intel, and Linux x86_64 packages from the same release commit.
+
 ## [1.1.0] - 2026-12-12
 
 ### Kiro Desk

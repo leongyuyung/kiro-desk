@@ -1,6 +1,6 @@
 # Core correctness audit — 2026-12-12
 
-Baseline: `ec51da1`, Kiro Desk 1.1.0. Fixes are on `codex/core-audit`; this audit does not publish or install a new application release.
+Baseline: `ec51da1`, Kiro Desk 1.1.0. Fixes were reviewed on `codex/core-audit` and merged through PR #1 for Kiro Desk 1.1.1. The audit did not install or modify the running application.
 
 Three GPT-6.3 Astra agents at Max reasoning reviewed account scheduling, transport/protocol handling, and persistence/update handling. The primary agent reproduced additional file and permission issues, integrated the changes, and reviewed the combined result. A second review reproduced additional stale-response and metering races before the fixes were finalized.
 
@@ -66,4 +66,4 @@ These improvements are verified through behavioral assertions. No overall latenc
 - Error inspection and decompression are limited to 256 KiB, but the gateway still buffers the original error body. A later transport improvement should bound or stream that raw buffer too.
 - Model-list/search recovery currently tries a bounded leading subset of the pool. Rotating that subset could improve fairness when later members are healthy, while retaining a request-latency bound.
 
-No changes are made to the published version or automatic-update release feed by this branch.
+Release packaging and publication are tracked separately in the [changelog](../CHANGELOG.md#111---2026-12-12).
