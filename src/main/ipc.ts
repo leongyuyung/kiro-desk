@@ -19,7 +19,6 @@ import {
   refreshAccountToken,
   setLastSwitchedAccountId,
   switchAccount,
-  syncCredentialsToIde,
   verifyCredentials
 } from './accountService'
 import { kiroCliRevealablePath, logoutKiroCli, readKiroCliActive } from './kiroCliAuth'
@@ -50,6 +49,9 @@ import { getPoints } from './gatewayHistory'
 import { setTraySnapshot, setTrayEnabled } from './tray'
 import {
   clearProactiveRenewal,
+  forgetBackgroundRefreshes,
+  mergeBackgroundRefreshes,
+  refreshUsageCredentials,
   scheduleForActiveAccount,
   scheduleProactiveRenewal
 } from './proactiveRenewal'
@@ -107,6 +109,7 @@ import {
   backupStatus,
   clearBackupState,
   onBackupSettingsChanged,
+  resumeBackupScheduler,
   runBackupNow,
   stopBackupScheduler
 } from './backupScheduler'
@@ -231,7 +234,7 @@ function rescheduleIfSynced(
   refreshed: { syncedToIde: boolean; expiresIn: number } | undefined
 ): void {
   if (refreshed?.syncedToIde) {
-    scheduleProactiveRenewal(accountId, Date.now() + refreshed.expiresIn * 1000)
+    scheduleProactiveRenewal(accountId, Date.now() + refreshed.expiresIn * 1000, refreshed.expiresIn)
   }
 }
 
@@ -323,7 +326,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle('accounts:load', () => ok(viewAccountData()))
 
   handle('accounts:save', async (_e, data: AccountStoreData) => {
-    await setAccountData(data)
+    await setAccountData(mergeBackgroundRefreshes(data))
     // 账号被删掉后它的积分日志就没人看了，顺手清掉
     pruneUsageHistory((data.accounts ?? []).map((a) => a.id))
     return ok()
@@ -334,6 +337,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (result.removed) {
       pruneUsageHistory(result.accounts.accounts.map((account) => account.id))
       forgetSwitchedAccounts(ids)
+      forgetBackgroundRefreshes(ids)
       // 删除的若是 IDE 激活账号，立即清掉旧续期 timer；否则按剩余激活账号重新对齐。
       scheduleForActiveAccount()
     }
@@ -426,24 +430,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   // 封禁需要额外回传 banned 标记，单独注册以保留该字段
   ipcMain.handle('accounts:check-status', async (_e, account: Account) => {
     try {
-      const snapshot = await checkAccountStatus(account)
-      /*
-       * accessToken 过期时 checkAccountStatus 会顺手刷新一次，refreshToken 随之轮换。
-       * 这种轮换必须同步给 IDE 并重排主动续期，否则 IDE 手里的 refreshToken 已作废，
-       * 主动续期也会因为磁盘值对不上而判定「不是激活账号」并停止调度。
-       */
-      const { accessToken, refreshToken } = snapshot
-      if (accessToken && refreshToken && refreshToken !== account.credentials.refreshToken) {
-        // 接口没给 expiresIn 时按 1 小时兜底，与 accountService 的默认值一致
-        const expiresIn = snapshot.expiresIn ?? 3600
-        const { syncedToIde } = await syncCredentialsToIde(
-          account,
-          { accessToken, refreshToken, expiresIn },
-          account.credentials.refreshToken
-        )
-        if (syncedToIde) scheduleProactiveRenewal(account.id, Date.now() + expiresIn * 1000)
-      }
-      return ok(snapshot)
+      return ok(await checkAccountStatus(account, refreshUsageCredentials))
     } catch (e) {
       const banned = (e as { isBanned?: boolean }).isBanned === true
       return { ...fail(e), banned }
@@ -472,7 +459,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle('kiro:switch', async (_e, input: SwitchAccountInput) => {
     const result = await switchAccount(input)
     // 新账号成为 IDE 激活账号，按其 token expiresAt 重排主动续期
-    scheduleProactiveRenewal(input.accountId, Date.now() + result.expiresIn * 1000)
+    scheduleProactiveRenewal(input.accountId, Date.now() + result.expiresIn * 1000, result.expiresIn)
     return ok(result)
   })
 
@@ -1096,13 +1083,32 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   })
 
   /** 把暂存文件里带了的部分写进本机（没带的保持现状），然后重启 */
-  handle('data:import-apply', () => {
+  handle('data:import-apply', async () => {
     if (!pendingImport) return fail(new Error('请先选择要导入的备份文件'))
     const file = pendingImport
     pendingImport = null
+    const previousServices = {
+      gateway: getKeyData().enabled,
+      proxy: proxyStatus().running
+    }
     log('info', '[Backup] 导入数据，应用将重启')
-    stopServicesForRelaunch()
-    applyBackup(file)
+    try {
+      stopServicesForRelaunch()
+      applyBackup(file)
+    } catch (error) {
+      // A failed disk write must not silently leave a still-open application
+      // with its proxy, gateway and scheduled tasks stopped.
+      const recovery = await Promise.allSettled([
+        Promise.resolve().then(() => resumeBackupScheduler()),
+        Promise.resolve().then(() => scheduleForActiveAccount()),
+        ...(previousServices.gateway ? [Promise.resolve().then(() => enableGateway())] : []),
+        ...(previousServices.proxy ? [Promise.resolve().then(() => startProxy())] : [])
+      ])
+      if (recovery.some((result) => result.status === 'rejected')) {
+        throw new Error(`Import failed: ${errorMessage(error)}. Some background services could not be resumed; restart Kiro Desk.`)
+      }
+      throw error
+    }
     relaunchNow()
     return ok()
   })

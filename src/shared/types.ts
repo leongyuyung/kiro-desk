@@ -493,6 +493,12 @@ export interface ProactiveRenewalPayload {
   accessToken: string
   refreshToken: string
   expiresIn: number
+  /** 主进程落盘的绝对到期时间，避免延迟收到事件时延长有效期。 */
+  expiresAt?: number
+  /** 只更新仍持有轮换前凭证的条目，避免旧消息覆盖刚切换的账号。 */
+  previous?: Pick<AccountCredentials, 'accessToken' | 'refreshToken'>
+  /** 仅当前 IDE 账号的主动续期可以清除激活状态。反代也使用此通知同步凭证。 */
+  deactivate?: boolean
   /**
    * 新凭证是否已写进 Kiro IDE。
    * false 表示该账号已不是 IDE 当前激活账号，续期让位给渲染进程的自动刷新。

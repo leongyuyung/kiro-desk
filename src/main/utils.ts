@@ -3,23 +3,47 @@ import type { BrowserWindow } from 'electron'
 import * as fs from 'fs/promises'
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'fs'
 import * as path from 'path'
+import { randomUUID } from 'node:crypto'
 
 /** 原子写的临时文件后缀，各处共用，残留时一眼能认出是本应用留下的 */
 const ATOMIC_TMP_SUFFIX = '.kiro-manager.tmp'
+const atomicWrites = new Map<string, Promise<void>>()
 
 /**
  * 原子写：先写临时文件再 rename，避免外部程序（IDE、CLI 的 watcher）读到写入一半的内容。
- * rename 失败（如 Windows 上目标被占用）时退回直接覆盖写，并清掉临时文件。
+ * 每次写入使用独立临时文件，避免并发写入同一个 inode。
+ * Windows 短暂占用时重试 rename；失败保留原文件，不退回可能写出半份内容的覆盖写。
  * @param mode 临时文件的权限位；不传则沿用系统默认（受 umask 影响）
  */
-export async function writeFileAtomic(file: string, content: string, mode?: number): Promise<void> {
+export function writeFileAtomic(file: string, content: string, mode?: number): Promise<void> {
+  const resolved = path.resolve(file)
+  const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved
+  const previous = atomicWrites.get(key) ?? Promise.resolve()
+  const result = previous.catch(() => undefined).then(() => replaceFileAtomic(resolved, content, mode))
+  atomicWrites.set(key, result)
+  const release = (): void => {
+    if (atomicWrites.get(key) === result) atomicWrites.delete(key)
+  }
+  void result.then(release, release)
+  return result
+}
+
+async function replaceFileAtomic(file: string, content: string, mode?: number): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true })
-  const tmp = `${file}${ATOMIC_TMP_SUFFIX}`
-  await fs.writeFile(tmp, content, mode === undefined ? 'utf-8' : { encoding: 'utf-8', mode })
+  const tmp = `${file}.${randomUUID()}${ATOMIC_TMP_SUFFIX}`
   try {
-    await fs.rename(tmp, file)
-  } catch {
-    await fs.writeFile(file, content, 'utf-8')
+    await fs.writeFile(tmp, content, { encoding: 'utf-8', flag: 'wx', ...(mode === undefined ? {} : { mode }) })
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fs.rename(tmp, file)
+        break
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (attempt >= 4 || !code || !['EACCES', 'EBUSY', 'EPERM'].includes(code)) throw error
+        await sleep(20 * 2 ** attempt)
+      }
+    }
+  } finally {
     await fs.unlink(tmp).catch(() => undefined)
   }
 }
@@ -27,12 +51,11 @@ export async function writeFileAtomic(file: string, content: string, mode?: numb
 /** writeFileAtomic 的同步版：只给不能等 Promise 的退出路径（will-quit）用 */
 export function writeFileAtomicSync(file: string, content: string): void {
   mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}${ATOMIC_TMP_SUFFIX}`
-  writeFileSync(tmp, content, 'utf-8')
+  const tmp = `${file}.${randomUUID()}${ATOMIC_TMP_SUFFIX}`
   try {
+    writeFileSync(tmp, content, { encoding: 'utf-8', flag: 'wx' })
     renameSync(tmp, file)
-  } catch {
-    writeFileSync(file, content, 'utf-8')
+  } finally {
     try {
       unlinkSync(tmp)
     } catch {

@@ -13,8 +13,9 @@ import { nextBackupAt, normalizeBackupCycle, normalizeBackupKeep } from '../shar
 import type { BackupScheduleStatus } from '../shared/types'
 import Store from 'electron-store'
 
-/** 自动备份的文件名前缀；清理旧备份时只认这个前缀，用户自己放进目录的文件不碰 */
-const AUTO_PREFIX = 'auto-'
+/** 自动清理只匹配本程序生成的文件名，不能删除同目录里的其他 auto-*.json。 */
+const AUTO_PREFIX = 'auto-kiro-manager-lite-'
+const AUTO_FILE = /^auto-kiro-manager-lite-\d{8}-\d{6}\.json$/
 
 /*
  * 上次执行时间单独存一份小文件，不放进设置：
@@ -47,7 +48,7 @@ function computeNext(): number | null {
 async function autoFiles(): Promise<string[]> {
   try {
     // 文件名带时间戳，字典序就是时间序
-    return (await readdir(getBackupDir())).filter((f) => f.startsWith(AUTO_PREFIX) && f.endsWith('.json')).sort()
+    return (await readdir(getBackupDir())).filter((f) => AUTO_FILE.test(f)).sort()
   } catch {
     return []
   }
@@ -88,7 +89,7 @@ export async function runBackupNow(): Promise<BackupScheduleStatus> {
   try {
     const dir = getBackupDir()
     await mkdir(dir, { recursive: true })
-    const file = path.join(dir, `${AUTO_PREFIX}kiro-manager-lite-${stamp(at)}.json`)
+    const file = path.join(dir, `${AUTO_PREFIX}${stamp(at)}.json`)
     await writeFile(file, buildBackup(), 'utf8')
     await prune(normalizeBackupKeep(getSettings().backupKeep))
     stateStore.set({ lastAt: at, lastError: null })
@@ -142,6 +143,12 @@ export function initBackupScheduler(push: (status: BackupScheduleStatus) => void
 export function stopBackupScheduler(): void {
   if (timer) clearTimeout(timer)
   timer = null
+}
+
+/** 导入失败后恢复原来的计划，不重设周期锚点或重复注册唤醒监听。 */
+export function resumeBackupScheduler(): void {
+  schedule()
+  void notify()
 }
 
 /** 清除全部数据时调用：上次备份时间等状态一起回到初始 */

@@ -778,14 +778,18 @@ export const useAccountsStore = defineStore('accounts', () => {
     })
   }
 
-  function updateAccount(id: string, patch: Partial<Account>): void {
+  function patchAccount(id: string, patch: Partial<Account>): boolean {
     const index = accounts.value.findIndex((a) => a.id === id)
-    if (index === -1) return
+    if (index === -1) return false
     // 整体换引用触发一次更新即可，避免先改元素再换数组产生两次写入
     const next = accounts.value.slice()
     next[index] = { ...next[index], ...patch }
     accounts.value = next
-    persist()
+    return true
+  }
+
+  function updateAccount(id: string, patch: Partial<Account>): void {
+    if (patchAccount(id, patch)) persist()
   }
 
   /**
@@ -844,20 +848,33 @@ export const useAccountsStore = defineStore('accounts', () => {
   ): Promise<{ removed: number; error?: string }> {
     const uniqueIds = [...new Set(ids.filter(Boolean))]
     if (!uniqueIds.length) return { removed: 0 }
-    // 删除必须以主进程最新快照为准；同时取消尚未发出的旧快照保存，避免删后回写复活。
+    // 先送出防抖窗口内的改动，否则删除结果会丢掉其他账号刚编辑的备注或新凭证。
+    // 主进程在保存时会合并后台轮换的凭证。删除后不能再发送这份旧整表。
     if (saveTimer) {
       clearTimeout(saveTimer)
       saveTimer = null
+      const saved = await window.api.saveAccounts(snapshotForIpc())
+      if (!saved.success) {
+        persist()
+        return { removed: 0, error: saved.error || 'Could not save pending account changes' }
+      }
     }
     // 删除前记下邮箱写进日志，删完就查不到了；日志里写完整邮箱，不做隐私打码
     const removingSet = new Set(uniqueIds)
     const emails = accounts.value.filter((a) => removingSet.has(a.id)).map((a) => a.email)
+    const before = accounts.value
     const res = await window.api.deleteAccounts(uniqueIds)
     if (!res.success || !res.data) {
       return { removed: 0, error: res.error || 'Could not delete account' }
     }
-    accounts.value = res.data.accounts.accounts ?? []
-    activeAccountId.value = res.data.accounts.activeAccountId ?? null
+    if (accounts.value === before) {
+      accounts.value = res.data.accounts.accounts ?? []
+      activeAccountId.value = res.data.accounts.activeAccountId ?? null
+    } else {
+      // 删除返回前收到的后台续期或本地编辑同样要保留。
+      accounts.value = accounts.value.filter((a) => !removingSet.has(a.id))
+      if (activeAccountId.value && removingSet.has(activeAccountId.value)) activeAccountId.value = null
+    }
     selectedIds.value = selectedIds.value.filter((id) => !removingSet.has(id))
     if (res.data.removed) {
       console.warn(`[Account] 已删除 ${res.data.removed} 个账号（${emails.join('、')}）`)
@@ -1080,29 +1097,46 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   // ============ 刷新 Token ============
 
-  function applySnapshot(id: string, snapshot: AccountSnapshot): void {
-    const account = get(id)
-    if (!account) return
-    // 积分变化日志由主进程去重：没变化的刷新不会落记录
-    void window.api.recordUsagePoint(id, toPlain(snapshot.usage))
-    updateAccount(id, {
-      email: snapshot.email || account.email,
-      userId: snapshot.userId ?? account.userId,
-      // 记住主进程实测生效的 profileArn，下轮一次命中（Enterprise 免去重问 profile）
-      profileArn: snapshot.profileArn || account.profileArn,
-      subscription: snapshot.subscription,
-      usage: snapshot.usage,
-      status: 'active',
-      lastError: undefined,
-      lastCheckedAt: Date.now(),
-      credentials: snapshot.accessToken
-        ? renewCredentials(account.credentials, {
-            accessToken: snapshot.accessToken,
-            refreshToken: snapshot.refreshToken || account.credentials.refreshToken,
-            expiresIn: snapshot.expiresIn ?? DEFAULT_EXPIRES_IN
-          })
-        : account.credentials
-    })
+  function sameTokens(
+    current: Account['credentials'],
+    other: Pick<AccountSnapshot, 'accessToken' | 'refreshToken'>
+  ): boolean {
+    return current.accessToken === other.accessToken && current.refreshToken === other.refreshToken
+  }
+
+  function applySnapshot(requested: Account, snapshot: AccountSnapshot): void {
+    const account = get(requested.id)
+    if (!account || account.createdAt !== requested.createdAt) return
+    const original = sameTokens(account.credentials, requested.credentials)
+    const returned = sameTokens(account.credentials, snapshot)
+    const patch: Partial<Account> = {}
+
+    // 查询期间主进程可能已通知同一轮或更新一轮的凭证。不能重新起算有效期或回退令牌。
+    if (original && !returned && snapshot.accessToken) {
+      patch.credentials = renewCredentials(account.credentials, {
+        accessToken: snapshot.accessToken,
+        refreshToken: snapshot.refreshToken || account.credentials.refreshToken,
+        expiresIn: snapshot.expiresIn ?? DEFAULT_EXPIRES_IN
+      })
+    }
+    const sameOwner = account.userId && snapshot.userId
+      ? account.userId === snapshot.userId
+      : !!account.email && account.email.toLowerCase() === snapshot.email?.toLowerCase()
+    // 已换过凭证时，仍可保留同一账号的用量，但不能覆盖更新的查询结果或账号状态。
+    if (account.usage === requested.usage && (original || returned || sameOwner)) {
+      void window.api.recordUsagePoint(account.id, toPlain(snapshot.usage))
+      patch.usage = snapshot.usage
+      patch.subscription = snapshot.subscription
+      if ((original || returned) && account.lastCheckedAt === requested.lastCheckedAt) {
+        patch.email = snapshot.email || account.email
+        patch.userId = snapshot.userId ?? account.userId
+        patch.profileArn = snapshot.profileArn || account.profileArn
+        patch.status = 'active'
+        patch.lastError = undefined
+        patch.lastCheckedAt = Date.now()
+      }
+    }
+    if (Object.keys(patch).length) updateAccount(account.id, patch)
   }
 
   async function refreshToken(id: string): Promise<{ ok: boolean; error?: string; syncedToIde?: boolean }> {
@@ -1110,55 +1144,52 @@ export const useAccountsStore = defineStore('accounts', () => {
     if (!account) return { ok: false, error: 'Account not found' }
 
     const res = await window.api.refreshAccountToken(toPlain(account))
+    const latest = get(id)
+    const original =
+      latest && latest.createdAt === account.createdAt && sameTokens(latest.credentials, account.credentials)
+    const sameStatus =
+      original && latest.lastCheckedAt === account.lastCheckedAt &&
+      latest.status === account.status && latest.lastError === account.lastError
     if (!res.success || !res.data) {
       // 凭证被拒和网络异常要区分状态，但错误文案一律保留接口原始返回，便于排查
       const raw = res.error || 'Token refresh failed'
-      updateAccount(id, {
-        status: isCredentialRejected(raw) ? 'expired' : 'error',
-        lastError: raw,
-        lastCheckedAt: Date.now()
-      })
+      if (sameStatus) {
+        updateAccount(id, {
+          status: isCredentialRejected(raw) ? 'expired' : 'error',
+          lastError: raw,
+          lastCheckedAt: Date.now()
+        })
+      }
       return { ok: false, error: raw }
     }
 
-    // 请求期间凭证可能已被主进程主动续期更新过，这里重新取一次，
-    // 否则展开的是 await 之前的旧 credentials，会把新值覆盖回去
-    const latest = get(id) ?? account
-    updateAccount(id, {
-      credentials: renewCredentials(latest.credentials, res.data),
-      status: 'active',
-      lastError: undefined
-    })
+    // 删除、替换或后台轮换后，不再提交旧请求。若后台已送达同一个结果，保留其准确到期时间。
+    if (original && (latest.credentials === account.credentials || !sameTokens(latest.credentials, res.data))) {
+      updateAccount(id, {
+        credentials: renewCredentials(latest.credentials, res.data),
+        ...(sameStatus ? { status: 'active', lastError: undefined } : {})
+      })
+    }
     return { ok: true, syncedToIde: res.data.syncedToIde }
   }
 
-  /**
-   * 同步主进程主动续期后的新凭证。
-   *
-   * 主进程只对 IDE 激活账号续期，并且会把新凭证写进磁盘。渲染进程若不同步，
-   * 内存里留着的旧 refreshToken 会在下一次 persist 时覆盖磁盘（全量写入），
-   * 之后无论谁再拿它去刷新都会 invalid_grant，表现就是自动刷新时不时失败。
-   */
+  /** 代理或主动续期已在主进程保存。只更新本地副本，保留未发送的其他编辑。 */
   function applyRenewedCredentials(payload: ProactiveRenewalPayload): void {
     const account = get(payload.accountId)
     if (!account) return
-    updateAccount(payload.accountId, {
-      credentials: renewCredentials(account.credentials, payload),
-      /*
-       * 主进程续期后没能写进 IDE，说明它已不是 IDE 激活账号，续期也随之停止调度。
-       * 这里同步清掉 isActive，让 refreshExpiringKeys 重新接管它；
-       * 否则它会被主动续期和自动刷新同时排除，一直到 token 过期才被动刷新，
-       * 那时 refreshToken 很可能已被 IDE 换废。
-       */
-      ...(payload.syncedToIde ? {} : { isActive: false }),
-      status: 'active',
-      lastError: undefined
+    const { credentials } = account
+    if (payload.previous && !sameTokens(credentials, payload.previous) && !sameTokens(credentials, payload)) return
+
+    const deactivate = payload.deactivate ?? !payload.syncedToIde
+    if (deactivate && activeAccountId.value === account.id) activeAccountId.value = null
+    patchAccount(account.id, {
+      credentials: {
+        ...renewCredentials(credentials, payload),
+        expiresAt: payload.expiresAt ?? Date.now() + payload.expiresIn * 1000
+      },
+      ...(deactivate ? { isActive: false } : {}),
+      ...(account.status === 'banned' ? {} : { status: 'active', lastError: undefined })
     })
-    console.info(
-      payload.syncedToIde
-        ? `[ProactiveRenewal] 已同步续期后的凭证：${account.email}`
-        : `[ProactiveRenewal] 已同步凭证，但该账号不再由主动续期负责：${account.email}`
-    )
   }
 
   async function checkStatus(id: string): Promise<{ ok: boolean; error?: string }> {
@@ -1168,6 +1199,14 @@ export const useAccountsStore = defineStore('accounts', () => {
     const res = await window.api.checkAccountStatus(toPlain(account))
     if (!res.success || !res.data) {
       const raw = res.error || 'Usage refresh failed'
+      const current = get(id)
+      if (
+        !current ||
+        current.createdAt !== account.createdAt ||
+        !sameTokens(current.credentials, account.credentials) ||
+        current.lastCheckedAt !== account.lastCheckedAt ||
+        current.usage !== account.usage
+      ) return { ok: false, error: raw }
       const credentialGone = !res.banned && isCredentialRejected(raw)
       updateAccount(id, {
         status: res.banned ? 'banned' : credentialGone ? 'expired' : 'error',
@@ -1176,7 +1215,7 @@ export const useAccountsStore = defineStore('accounts', () => {
       })
       return { ok: false, error: raw }
     }
-    applySnapshot(id, res.data)
+    applySnapshot(account, res.data)
     return { ok: true }
   }
 
@@ -1316,7 +1355,13 @@ export const useAccountsStore = defineStore('accounts', () => {
     trigger: RefreshTaskTrigger = 'manual'
   ): Promise<BatchResult> {
     if (ids.length === 0) return { success: 0, failed: 0, skipped: 0, messages: [] }
-    await Promise.all(lanesToTakeOver(kind).map((lane) => stopLaneRun(lane)))
+    // 空闲时同步登记，避免同一轮事件里的两个调用都先看到空闲。
+    // 多个调用同时等上一轮结束时，醒来后重新检查通道是否已被接管。
+    for (;;) {
+      const busy = lanesToTakeOver(kind).filter((lane) => laneRuns[lane].run)
+      if (!busy.length) break
+      await Promise.all(busy.map((lane) => stopLaneRun(lane)))
+    }
     const lane = BATCH_META[kind].lane
     const run = executeBatch(ids, kind, onProgress, trigger)
     laneRuns[lane].run = run
@@ -1370,10 +1415,21 @@ export const useAccountsStore = defineStore('accounts', () => {
             }
             await new Promise((resolve) => setTimeout(resolve, 150))
           }
+          // 闸门和跨通道等待期间，用户仍可终止或把待处理账号移入回收站。
+          const account = get(id)
+          if (runtime.aborted || (trigger === 'auto' && (!account || isTrashed(account)))) {
+            gate.leave()
+            if (!runtime.aborted) {
+              result.skipped++
+              state.done++
+              onProgress?.(state.done, ids.length)
+            }
+            return
+          }
           inFlight.add(id)
           // 单个账号的异常必须就地兜住：抛出去会中断所在的并发通道，
           // 该通道排队中的账号会被整批丢掉，表现为「一批里有些账号没刷新」
-          const email = get(id)?.email ?? id
+          const email = account?.email ?? id
           try {
             const steps: RefreshSteps =
               kind === 'refresh'
@@ -1634,6 +1690,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     const soon = accounts.value
       .filter(
         (a) =>
+          !isTrashed(a) &&
           a.status !== 'banned' &&
           !(renewalOn && a.isActive) &&
           a.credentials.expiresAt - Date.now() < AUTO_REFRESH_WINDOW_MS

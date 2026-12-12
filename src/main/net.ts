@@ -202,17 +202,12 @@ export async function httpStream(
   const { method = 'POST', headers, body, signal, connectTimeoutMs = 30_000 } = options
   recordOutbound(url)
   const controller = new AbortController()
-  const onAbort = (): void => controller.abort(signal?.reason)
-  if (signal) {
-    if (signal.aborted) controller.abort(signal.reason)
-    else signal.addEventListener('abort', onAbort, { once: true })
-  }
+  // 收到响应头后只清连接计时器。读流时用户取消或下游断开，仍要中止上游。
+  const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
   const timer = setTimeout(() => controller.abort(new Error('连接超时')), connectTimeoutMs)
 
   try {
-    const res = await undiciFetch(url, buildInit(method, headers, body, controller.signal))
-    // 响应头已到，后续读流不该再被连接超时打断
-    clearTimeout(timer)
+    const res = await undiciFetch(url, buildInit(method, headers, body, requestSignal))
     return {
       ok: res.ok,
       status: res.status,
@@ -220,11 +215,8 @@ export async function httpStream(
       body: res.body as ReadableStream<Uint8Array> | null,
       text: () => res.text()
     }
-  } catch (e) {
-    clearTimeout(timer)
-    throw e
   } finally {
-    signal?.removeEventListener('abort', onAbort)
+    clearTimeout(timer)
   }
 }
 
@@ -240,20 +232,15 @@ export async function httpRequest(
 ): Promise<HttpResponse> {
   const { method = 'GET', headers, body, timeoutMs = 30_000 } = options
   recordOutbound(url)
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const res = await undiciFetch(url, buildInit(method, headers, body, controller.signal))
-    return {
-      ok: res.ok,
-      status: res.status,
-      url: res.url,
-      headers: res.headers,
-      text: () => res.text(),
-      json: <T>() => res.json() as Promise<T>,
-      arrayBuffer: () => res.arrayBuffer()
-    }
-  } finally {
-    clearTimeout(timer)
+  // 普通请求的超时覆盖读取响应体，避免响应头已到、正文一直收不完。
+  const res = await undiciFetch(url, buildInit(method, headers, body, AbortSignal.timeout(timeoutMs)))
+  return {
+    ok: res.ok,
+    status: res.status,
+    url: res.url,
+    headers: res.headers,
+    text: () => res.text(),
+    json: <T>() => res.json() as Promise<T>,
+    arrayBuffer: () => res.arrayBuffer()
   }
 }

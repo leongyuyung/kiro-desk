@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
+import { Writable } from 'node:stream'
 import { build } from 'esbuild'
 
 const require = createRequire(import.meta.url)
@@ -22,9 +23,11 @@ async function load(entry, harness = {}) {
       fake(/^electron$/, 'electron')
       fake(/(?:^|\/)net(?:\.ts)?$/, 'net')
       fake(/(?:^|\/)utils(?:\.ts)?$/, 'utils')
+      if (harness.writer) fake(/^fs$/, 'fs')
       if (entry.endsWith('updateInstaller.ts')) fake(/(?:^|\/)updater(?:\.ts)?$/, 'updater')
       plugin.onLoad({ filter: /.*/, namespace: 'update-stub' }, args => ({ contents: ({
         electron: 'export const app = globalThis.__updateHarness.app;',
+        fs: 'export * from "node:fs"; export const createWriteStream=globalThis.__updateHarness.writer;',
         net: 'export const httpRequest=(...args)=>globalThis.__updateHarness.request(...args);export const httpStream=(...args)=>globalThis.__updateHarness.stream(...args);',
         utils: 'export const sleep=async()=>{};',
         updater: 'export const resolveUpdateAsset=async()=>globalThis.__updateHarness.asset;'
@@ -105,7 +108,8 @@ async function installer(options = {}) {
   let quits = 0
   const events = []
   const harness = { asset: { ...asset, ...options.asset }, app: { getPath: () => dir, getVersion: () => '1.0.52', isPackaged: true, quit: () => { quits++ } },
-    stream: options.stream ?? (async () => new Response(options.body ?? bytes, { status: 200 })) }
+    stream: options.stream ?? (async () => new Response(options.body ?? bytes, { status: 200 })),
+    writer: options.writer }
   const api = await load('src/main/updateInstaller.ts', harness)
   api.initUpdateInstaller(next => { events.push({ ...next }); options.notify?.(next, api) })
   return { dir, file: path.join(dir, 'updates', asset.name), api, events, quits: () => quits }
@@ -131,6 +135,57 @@ test('a corrupt or truncated download never becomes ready and is removed', async
     await assert.rejects(access(`${x.file}.part`))
     assert.equal(x.quits(), 0)
   }
+})
+
+test('a local write error during backpressure settles the download and cancels the network read', { timeout: 5000 }, async () => {
+  let canceled = false
+  const x = await installer({
+    stream: async () => new Response(new ReadableStream({
+      start(controller) { controller.enqueue(bytes) },
+      cancel() { canceled = true }
+    })),
+    writer: () => new Writable({
+      highWaterMark: 1,
+      write(_chunk, _encoding, done) { setImmediate(() => done(new Error('Synthetic ENOSPC'))) }
+    })
+  })
+  const result = await x.api.downloadUpdate('1.1.0')
+  assert.equal(result.phase, 'error')
+  assert.match(result.error, /ENOSPC/)
+  assert.equal(canceled, true)
+  assert.equal(x.quits(), 0)
+  await assert.rejects(access(x.file))
+})
+
+test('a local open failure interrupts a blocked body read without waiting for network timeout', { timeout: 5000 }, async () => {
+  const x = await installer({
+    stream: async () => new Response(new ReadableStream({})),
+    writer: () => new Writable({ construct(done) { done(new Error('Synthetic EACCES')) } })
+  })
+  const result = await x.api.downloadUpdate('1.1.0')
+  assert.equal(result.phase, 'error')
+  assert.match(result.error, /EACCES/)
+  assert.equal(x.quits(), 0)
+})
+
+test('cancel while verifying never publishes a ready installer and permits a verified retry', async () => {
+  let cancelOnce = true
+  let requests = 0
+  const x = await installer({
+    stream: async () => { requests++; return new Response(bytes) },
+    notify(next, api) {
+      if (cancelOnce && next.phase === 'verifying') {
+        cancelOnce = false
+        void api.cancelUpdate()
+      }
+    }
+  })
+  assert.equal((await x.api.downloadUpdate('1.1.0')).phase, 'canceled')
+  assert.equal(x.events.some(event => event.phase === 'ready'), false)
+  await assert.rejects(access(x.file))
+  assert.equal((await x.api.downloadUpdate('1.1.0')).phase, 'ready')
+  assert.equal(requests, 1)
+  assert.equal(x.quits(), 0)
 })
 
 test('cancel keeps partial bytes and the next download resumes with the correct Range header', async () => {

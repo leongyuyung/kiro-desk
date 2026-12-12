@@ -92,8 +92,9 @@ function permissionsJsonPath(): string {
 async function readTextIfExists(file: string): Promise<string | null> {
   try {
     return await fs.readFile(file, 'utf-8')
-  } catch {
-    return null
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
   }
 }
 
@@ -378,25 +379,23 @@ async function applyYamlBlock(state: YamlState): Promise<ShellApproveYamlBackup>
 
 async function restoreYaml(backup?: ShellApproveYamlBackup): Promise<void> {
   const file = permissionsYamlPath()
-  if (backup) {
-    if (backup.existed) {
-      const content = stripManagedBlock(backup.content)
-      validatePermissionYaml(content)
-      await writeAtomic(file, content)
-    } else {
-      // 原本没有这个文件：删掉我们创建的那一份，让 Kiro 回到默认行为
-      await fs.unlink(file).catch(() => undefined)
-    }
+  const current = await readTextIfExists(file)
+  if (!current || !current.includes(BEGIN_MARK)) return
+
+  // Only restore the original bytes when this is still exactly the file we
+  // generated. External edits made since enabling belong to the user.
+  if (backup && current === appendManagedPermissionRules(backup.content, MANAGED_BLOCK)) {
+    if (backup.existed) await writeAtomic(file, backup.content)
+    else await fs.unlink(file)
     return
   }
 
-  // 没有备份（换机器、手动改过）：只移除我们的标记块，不动用户其它规则
-  const current = await readTextIfExists(file)
-  if (!current || !current.includes(BEGIN_MARK)) return
-  const stripped = stripManagedBlock(current).replace(/\n{3,}/g, '\n\n').replace(/\s*$/, '\n')
-  // 剩下的只有 rules: 空壳时直接删除文件，避免留一个空规则表
-  if (/^\s*rules\s*:\s*$/.test(stripped.trim())) {
-    await fs.unlink(file).catch(() => undefined)
+  const stripped = stripManagedBlock(current)
+  validatePermissionYaml(stripped)
+  // An unmodified generated shell can be removed without losing user data.
+  // Keep comments and any other keys or rules added to a newly created file.
+  if (!backup?.existed && /^\s*rules\s*:\s*$/.test(stripped)) {
+    await fs.unlink(file)
   } else {
     await writeAtomic(file, stripped)
   }
@@ -486,19 +485,24 @@ export async function enableShellAutoApprove(): Promise<ShellAutoApproveStatus> 
     failures.push(yaml.blockedReason)
   }
 
+  // A readback failure must not lose the restore information for files that
+  // were already changed successfully.
+  if (wrote) {
+    setShellApproveBackup({ savedAt: previous?.savedAt ?? Date.now(), settings: nextSettings, yaml: nextYaml })
+  }
   const status = await getShellAutoApproveStatus()
   const anyApplied = status.targets.some((t) => t.applied)
   if (!anyApplied) {
     throw new Error(failures[0] || '未能写入任何 Kiro 配置')
   }
-  if (wrote || !previous) {
-    setShellApproveBackup({ savedAt: previous?.savedAt ?? Date.now(), settings: nextSettings, yaml: nextYaml })
+  if (!wrote && !previous) {
+    setShellApproveBackup({ savedAt: Date.now(), settings: nextSettings, yaml: nextYaml })
   }
   log(
     failures.length ? 'warn' : 'info',
     `[KiroPermissions] 已开启自动同意 shell 命令${failures.length ? `（部分项跳过：${failures.join('；')}）` : ''}`
   )
-  return getShellAutoApproveStatus()
+  return { ...status, hasBackup: true }
 }
 
 export async function disableShellAutoApprove(): Promise<ShellAutoApproveStatus> {
